@@ -2,6 +2,7 @@ const pages = {
    CUSTOM_QUIZ: "customQuiz",
    FLASH_CARDS: "flashcards",
    HOME: "home",
+   IMPORT_EXPORT: "importExport",
    QUIZ: "quiz",
    SETTINGS: "settings",
    STATS: "stats",

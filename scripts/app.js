@@ -118,6 +118,7 @@ class App {
       result[pages.CUSTOM_QUIZ] = 0;
       result[pages.FLASH_CARDS] = 0;
       result[pages.HOME] = 0;
+      result[pages.IMPORT_EXPORT] = 0;
       result[pages.QUIZ] = 0;
       result[pages.SETTINGS] = 0;
       result[pages.STATS] = 0;
@@ -386,6 +387,13 @@ class SiteHeader {
       let settingsBtn = this.getMenuItem("Settings", false, enabled, isCurrentPage)
       if (enabled) this.addPageSwitcher(settingsBtn, pages.SETTINGS)
       ul.appendChild(settingsBtn)
+
+      // Import / Export
+      enabled = stateMgr.account && currentPage != pages.QUIZ && currentPage != pages.IMPORT_EXPORT
+      isCurrentPage = currentPage === pages.IMPORT_EXPORT
+      let importExportBtn = this.getMenuItem("Import / Export", false, enabled, isCurrentPage)
+      if (enabled) this.addPageSwitcher(importExportBtn, pages.IMPORT_EXPORT)
+      ul.appendChild(importExportBtn)
 
       // Home
       enabled = currentPage != pages.QUIZ && currentPage != pages.HOME
