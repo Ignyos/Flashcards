@@ -99,6 +99,11 @@ We welcome contributions! Here's how you can help:
 3. **Submit Pull Requests**: Ready to code? Fork the repo and submit your changes
 4. **Improve Documentation**: Help make the README and code comments clearer
 
+### Project Management
+
+Repository tasks are tracked as Markdown files in the [`PM/`](PM/README.md) folder.
+See its README for the status workflow and task template.
+
 ### Development Setup
 1. Fork the repository
 2. Create a feature branch: `git checkout -b feature/amazing-feature`
