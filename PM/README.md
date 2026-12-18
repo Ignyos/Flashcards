@@ -15,7 +15,7 @@ These are planned directions, not a priority order or schedule. The linked backl
 tasks contain the details and acceptance criteria.
 
 - [Group decks under optional subjects](./0_Backlog/feature.deck-subject-groups.md)
-- [Move Import/Export to a dedicated page](./0_Backlog/feature.dedicated-import-export-page.md)
+- [Move Import/Export to a dedicated page](./1_InProgress/feature.dedicated-import-export-page.md)
 - [Add a bring-your-own AI deck-generation workflow](./0_Backlog/feature.bring-your-own-ai-deck-generation.md)
 
 The AI workflow should align with the Import/Export format and the subject-grouping
