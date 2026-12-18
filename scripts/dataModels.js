@@ -52,8 +52,7 @@ class AccountSettings {
          data.settingsSectionStates : {
             'quiz-generation': true,
             'performance-tracking': true,
-            'learning-data-management': true,
-            'import-export': true
+            'learning-data-management': true
          }
    }
 }

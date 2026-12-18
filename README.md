@@ -25,7 +25,7 @@ A modern, intelligent flashcard application that uses spaced repetition and adap
 ### ⚙️ Advanced Settings
 - **Granular Data Management**: Clear history or reset mastery for specific decks or all content
 - **Customizable Study Parameters**: Fine-tune the learning algorithm to match your preferences
-- **Export/Import Capabilities**: Backup your progress and transfer data between devices
+- **Export/Import Capabilities**: Backup your progress and transfer data between devices from the dedicated Import / Export page
 - **Responsive Design**: Works seamlessly on desktop and mobile devices
 
 ## 🚀 Getting Started
@@ -55,7 +55,7 @@ Simply visit [flashcards.ignyos.com](https://flashcards.ignyos.com) to start usi
 ### 4. Optimize Your Learning
 - Adjust settings in the Settings page to match your learning style
 - Use the data management tools to reset progress when needed
-- Export your data for backup or transfer
+- Export your data for backup or transfer from the Import / Export page
 
 ## 🏗️ Technical Architecture
 

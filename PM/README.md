@@ -15,7 +15,7 @@ These are planned directions, not a priority order or schedule. The linked backl
 tasks contain the details and acceptance criteria.
 
 - [Group decks under optional subjects](./0_Backlog/feature.deck-subject-groups.md)
-- [Move Import/Export to a dedicated page](./1_InProgress/feature.dedicated-import-export-page.md)
+- [Move Import/Export to a dedicated page](./2_Release_Candidate/feature.dedicated-import-export-page.md)
 - [Add a bring-your-own AI deck-generation workflow](./0_Backlog/feature.bring-your-own-ai-deck-generation.md)
 
 The AI workflow should align with the Import/Export format and the subject-grouping
@@ -36,3 +36,25 @@ design so generated decks and sets can be imported consistently.
 
 The folder is the source of truth for status; move the task file rather than
 maintaining a separate status field. Keep completed tasks for a searchable history.
+
+## Branch flow
+
+Branches mirror the board so several completed tasks can be released together:
+
+| Branch | Board status | Purpose |
+| --- | --- | --- |
+| `feature/*`, `bugfix/*`, `chore/*`, `docs/*` | `1_InProgress/` | One branch per task, cut from `dev`. |
+| `dev` | `2_Release_Candidate/` | Release queue. Task branches merge here when complete and verified. |
+| `main` | `3_Done/` | Deployed site (GitHub Pages). Only `dev` merges into `main`. |
+
+1. Start a task: branch from `dev` and move the task file to `1_InProgress/`.
+2. Finish a task: move the task file to `2_Release_Candidate/` in the same change,
+   then open a pull request from the task branch into `dev`.
+3. Release: when the queued tasks in `dev` are ready to ship, open a pull request
+   from `dev` into `main`. Move the released task files to `3_Done/` as part of
+   that release.
+4. After a release, make sure `dev` contains `main` (fast-forward or merge) before
+   cutting new task branches.
+
+Hotfixes that cannot wait for the queue may branch from `main`; merge them into
+`main` and then back into `dev`.
