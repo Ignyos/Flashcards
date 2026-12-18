@@ -17,5 +17,5 @@ exploration-only work unless the user asks. Respect an explicit request not to t
 work. This workflow uses local files only; do not create GitHub issues or projects
 unless the user requests it.
 
-After any code changes, always include a suggested commit message in the final
+After any code or documentation changes, always include a suggested commit message in the final
 response. Do not create a commit unless the user explicitly requests it.
