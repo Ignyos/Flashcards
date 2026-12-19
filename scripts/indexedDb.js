@@ -9,7 +9,7 @@ const stores = {
 }
 
 let db;
-const request = indexedDB.open("ignyos.flashcards", 3);
+const request = indexedDB.open("ignyos.flashcards", 4);
 
 request.onupgradeneeded = function(event) {
    // Use a local reference here. `db` is only published in onsuccess, after the
@@ -25,6 +25,13 @@ request.onupgradeneeded = function(event) {
       for (const storeName of db.objectStoreNames) {
          db.deleteObjectStore(storeName);
       }
+   }
+
+   // Migration v4: QuestionAnswer.id changed from an ISO timestamp to a random
+   // key, with the timestamp moved to `answeredAt`. Pre-release data only, so
+   // drop the store rather than rewrite records; it is recreated below.
+   if (oldVersion < 4 && oldVersion > 0 && db.objectStoreNames.contains(stores.QUESTION_ANSWER)) {
+      db.deleteObjectStore(stores.QUESTION_ANSWER);
    }
 
    // Create object stores only if they don't exist
@@ -586,9 +593,9 @@ const dbCtx = {
    questionAnswer: {
       /**
        * Returns all the QuestionAnswers for the given account
-       * id where the QuestionAnswer.Id >= the date filter.
+       * id where answeredAt >= the date filter.
        * @param {string} acctId 
-       * @param {Date.toISOString} dateFilter 
+       * @param {Date.toISOString} dateFilter ISO string; pass "" for no lower bound.
        */
       async byAccountId(acctId, dateFilter) {
          try {
@@ -600,7 +607,7 @@ const dbCtx = {
                   const allAnswers = event.target.result;
                   const filteredAnswers = allAnswers.filter(answer => 
                      answer.accountId === acctId && 
-                     answer.id >= dateFilter
+                     answer.answeredAt >= dateFilter
                   );
                   resolve(filteredAnswers);
                };
@@ -666,15 +673,15 @@ const dbCtx = {
                   windowStart.setDate(windowStart.getDate() - masteryWindowDays);
                   const allAnswers = await dbCtx.questionAnswer.byAccountId(answer.accountId, "");
                   const cardAnswers = allAnswers.filter(a => a.cardId === answer.cardId)
-                     .sort((a, b) => new Date(b.id) - new Date(a.id));
+                     .sort((a, b) => new Date(b.answeredAt) - new Date(a.answeredAt));
                   // Delete answers older than the mastery window
                   for (const oldAnswer of cardAnswers) {
-                     if (new Date(oldAnswer.id) < windowStart) {
+                     if (new Date(oldAnswer.answeredAt) < windowStart) {
                         await dbCtx.questionAnswer.delete(oldAnswer.id);
                      }
                   }
                   // After pruning, if more than masteryThreshold remain, delete oldest beyond threshold
-                  const recentAnswers = cardAnswers.filter(a => new Date(a.id) >= windowStart);
+                  const recentAnswers = cardAnswers.filter(a => new Date(a.answeredAt) >= windowStart);
                   if (recentAnswers.length > masteryThreshold) {
                      const toDelete = recentAnswers.slice(masteryThreshold);
                      for (const oldAnswer of toDelete) {
@@ -1195,7 +1202,7 @@ const dbCtx = {
                   const answer = cursor.value
                   if (answer.accountId === accountId && 
                       cardIds.includes(answer.cardId) &&
-                      new Date(answer.id) >= cutoffDate) {
+                      new Date(answer.answeredAt) >= cutoffDate) {
                      answers.push(answer)
                   }
                   cursor.continue()
@@ -1232,7 +1239,7 @@ const dbCtx = {
             const answers = answersByCard[cardId]
             
             // Sort by date descending (most recent first)
-            answers.sort((a, b) => new Date(b.id) - new Date(a.id))
+            answers.sort((a, b) => new Date(b.answeredAt) - new Date(a.answeredAt))
             
             // Check if last N answers were correct and within mastery window
             if (answers.length >= masteryStreakCount) {
@@ -1243,7 +1250,7 @@ const dbCtx = {
                   // Check if they're within the mastery window
                   const oldestCorrectAnswer = recentAnswers[recentAnswers.length - 1]
                   const newestCorrectAnswer = recentAnswers[0]
-                  const timeDiff = new Date(newestCorrectAnswer.id) - new Date(oldestCorrectAnswer.id)
+                  const timeDiff = new Date(newestCorrectAnswer.answeredAt) - new Date(oldestCorrectAnswer.answeredAt)
                   
                   if (timeDiff <= masteryWindowMs) {
                      newlyMasteredCardIds.push(cardId)
@@ -1348,8 +1355,8 @@ const dbCtx = {
             const successRate = cardAnswers.length > 0 ? correctAnswers / cardAnswers.length : 0
             
             // Find oldest answer date within review cycle
-            const sortedAnswers = cardAnswers.sort((a, b) => new Date(a.id) - new Date(b.id))
-            const oldestAnswerDate = sortedAnswers.length > 0 ? new Date(sortedAnswers[0].id) : new Date()
+            const sortedAnswers = cardAnswers.sort((a, b) => new Date(a.answeredAt) - new Date(b.answeredAt))
+            const oldestAnswerDate = sortedAnswers.length > 0 ? new Date(sortedAnswers[0].answeredAt) : new Date()
             
             return {
                cardId: card.id,

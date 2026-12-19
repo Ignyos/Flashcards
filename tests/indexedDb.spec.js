@@ -16,8 +16,41 @@ test.describe('schema', () => {
          metadata: await dbCtx.metadata.get()
       }))
       expect(result.stores).toEqual(['account', 'accountDeck', 'card', 'deck', 'metaData', 'questionAnswer', 'quiz'])
-      expect(result.version).toBe(3)
+      expect(result.version).toBe(4)
       expect(result.metadata).toMatchObject({ id: 1, selectedAccountId: '' })
+   })
+
+   test('upgrading from v3 drops questionAnswer rows that used timestamp ids', async ({ harness }) => {
+      // Simulate a pre-v4 database: open at version 3 with the old store shape
+      // and a legacy row, close it, then load the harness (which opens at v4).
+      await harness.goto('/tests/blank.html')
+      await harness.evaluate(() => new Promise(r => { const q = indexedDB.deleteDatabase('ignyos.flashcards'); q.onsuccess = q.onerror = () => r(undefined) }))
+      await harness.evaluate(() => new Promise((resolve, reject) => {
+         const req = indexedDB.open('ignyos.flashcards', 3)
+         req.onupgradeneeded = (e) => {
+            const d = e.target.result
+            d.createObjectStore('account', { keyPath: 'id' }).createIndex('name', 'name', { unique: true })
+            d.createObjectStore('metaData', { keyPath: 'id' }).add({ id: 1, selectedAccountId: '' })
+            d.createObjectStore('questionAnswer', { keyPath: 'id' }).createIndex('compsiteIndex', ['accountId', 'quizId'])
+         }
+         req.onsuccess = (e) => {
+            const d = e.target.result
+            const tx = d.transaction(['account', 'questionAnswer'], 'readwrite')
+            tx.objectStore('account').add({ id: 'keep', name: 'Kept' })
+            tx.objectStore('questionAnswer').add({ id: '2025-01-01T00:00:00.000Z', accountId: 'keep', quizId: 'q', cardId: 'c' })
+            tx.oncomplete = () => { d.close(); resolve(undefined) }
+            tx.onerror = () => reject(tx.error)
+         }
+         req.onerror = () => reject(req.error)
+      }))
+      await harness.goto('/tests/harness.html')
+      const result = await harness.evaluate(async () => {
+         await window.harnessReady
+         const accounts = await dbCtx.account.all()
+         const answers = await dbCtx.questionAnswer.allForAccount('keep')
+         return { version: db.version, accountNames: accounts.map(a => a.name), answerCount: answers.length, hasStore: db.objectStoreNames.contains('questionAnswer') }
+      })
+      expect(result).toEqual({ version: 4, accountNames: ['Kept'], answerCount: 0, hasStore: true })
    })
 
    test('db is not published before the open request succeeds', async ({ harness }) => {
@@ -226,14 +259,14 @@ test.describe('quiz and questionAnswer add', () => {
          const base = Date.now()
          for (let i = 0; i < 4; i++) {
             await dbCtx.questionAnswer.add(new QuestionAnswer({
-               id: new Date(base + i * 1000).toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true
+               answeredAt: new Date(base + i * 1000).toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true
             }))
          }
          const remaining = await dbCtx.questionAnswer.allForAccount(acct.id)
-         return { count: remaining.length, ids: remaining.map(a => a.id).sort(), newest: new Date(base + 3000).toISOString() }
+         return { count: remaining.length, times: remaining.map(a => a.answeredAt).sort(), newest: new Date(base + 3000).toISOString() }
       })
       expect(result.count).toBe(2)
-      expect(result.ids[1]).toBe(result.newest)
+      expect(result.times[1]).toBe(result.newest)
    })
 
    test('questionAnswer.add prunes answers older than the mastery window', async ({ harness }) => {
@@ -241,7 +274,7 @@ test.describe('quiz and questionAnswer add', () => {
          const acct = new Account({ name: 'A', settings: { masteryStreakCount: 10, reviewCycleDays: 30, masteryWindowDays: 7 } })
          await dbCtx.account.add(acct)
          const old = new Date(); old.setDate(old.getDate() - 10)
-         await dbCtx.questionAnswer.add(new QuestionAnswer({ id: old.toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }))
+         await dbCtx.questionAnswer.add(new QuestionAnswer({ answeredAt: old.toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }))
          await dbCtx.questionAnswer.add(new QuestionAnswer({ accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }))
          return (await dbCtx.questionAnswer.allForAccount(acct.id)).length
       })
@@ -255,7 +288,7 @@ test.describe('quiz and questionAnswer add', () => {
          const base = Date.now()
          for (let i = 0; i < 3; i++) {
             await dbCtx.questionAnswer.add(
-               new QuestionAnswer({ id: new Date(base + i * 1000).toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }),
+               new QuestionAnswer({ answeredAt: new Date(base + i * 1000).toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }),
                { masteryStreakCount: 1, masteryWindowDays: 30 })
          }
          return (await dbCtx.questionAnswer.allForAccount(acct.id)).length
@@ -263,12 +296,30 @@ test.describe('quiz and questionAnswer add', () => {
       expect(result).toBe(1)
    })
 
+   test('answers recorded back-to-back in the same millisecond all persist', async ({ harness }) => {
+      // Regression: id used to be new Date().toISOString(), so two answers in
+      // the same millisecond collided on the primary key.
+      const result = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A', settings: { masteryStreakCount: 50 } })
+         await dbCtx.account.add(acct)
+         const answers = Array.from({ length: 25 }, (_, i) => new QuestionAnswer({ accountId: acct.id, quizId: 'q', cardId: `c${i}`, answeredCorrectly: true }))
+         const sameMs = new Set(answers.map(a => a.answeredAt)).size < answers.length
+         for (const a of answers) await dbCtx.questionAnswer.add(a)
+         const stored = await dbCtx.questionAnswer.allForAccount(acct.id)
+         return { constructedInSameMs: sameMs, stored: stored.length, uniqueIds: new Set(stored.map(a => a.id)).size, idShape: stored.every(a => /^[A-Za-z0-9]{8}$/.test(a.id)) }
+      })
+      // Constructing 25 objects synchronously guarantees shared millisecond timestamps.
+      expect(result.constructedInSameMs).toBe(true)
+      expect(result.stored).toBe(25)
+      expect(result.uniqueIds).toBe(25)
+      expect(result.idShape).toBe(true)
+   })
+
    test('questionAnswer.add rejects on a duplicate key instead of hanging', async ({ harness }) => {
       const result = await harness.evaluate(async () => {
          const acct = new Account({ name: 'A' })
          await dbCtx.account.add(acct)
-         // Use a current timestamp so the first answer survives window pruning.
-         const id = new Date().toISOString()
+         const id = 'dupKey01'
          await dbCtx.questionAnswer.add(new QuestionAnswer({ id, accountId: acct.id, quizId: 'q', cardId: 'c1' }))
          const started = performance.now()
          try {
@@ -340,5 +391,69 @@ test.describe('quiz and questionAnswer add', () => {
          return { count: withAnswers.length, isItem: withAnswers[0] instanceof CardListItem, correct: withAnswers[0].correct, empty }
       })
       expect(result).toEqual({ count: 1, isItem: true, correct: true, empty: [] })
+   })
+})
+
+test.describe('answeredAt is the time axis', () => {
+   // The readers below used to parse `id` as a date. With random ids that would
+   // yield NaN and silently break ordering, so each is pinned to answeredAt.
+
+   const day = 24 * 60 * 60 * 1000
+   const at = (daysAgo) => new Date(Date.now() - daysAgo * day).toISOString()
+
+   test('byAccountId filters on answeredAt, not id', async ({ harness }) => {
+      const cardIds = await harness.evaluate(async ({ old, recent, cutoff }) => {
+         const acct = new Account({ name: 'A', settings: { masteryStreakCount: 50, masteryWindowDays: 60, reviewCycleDays: 60 } })
+         await dbCtx.account.add(acct)
+         // Ids sort opposite to time to prove the filter is not using id.
+         await dbCtx.questionAnswer.add(new QuestionAnswer({ id: 'zzzzzzzz', answeredAt: old, accountId: acct.id, quizId: 'q', cardId: 'old' }))
+         await dbCtx.questionAnswer.add(new QuestionAnswer({ id: 'aaaaaaaa', answeredAt: recent, accountId: acct.id, quizId: 'q', cardId: 'recent' }))
+         return (await dbCtx.questionAnswer.byAccountId(acct.id, cutoff)).map(a => a.cardId)
+      }, { old: at(30), recent: at(1), cutoff: at(7) })
+      expect(cardIds).toEqual(['recent'])
+   })
+
+   test('_detectNewlyMasteredCards orders the streak by answeredAt and applies the window', async ({ harness }) => {
+      const result = await harness.evaluate(({ at }) => {
+         const mk = (cardId, answeredAt, correct, id) => new QuestionAnswer({ id, cardId, answeredAt, answeredCorrectly: correct, accountId: 'a', quizId: 'q' })
+         // "streak": 3 most recent are correct, an older wrong answer must be ignored.
+         // Ids are deliberately out of time order.
+         const streak = [
+            mk('streak', at[3], false, 'id9'),
+            mk('streak', at[2], true, 'id1'),
+            mk('streak', at[1], true, 'id5'),
+            mk('streak', at[0], true, 'id3')
+         ]
+         // "broken": most recent answer is wrong, so no mastery even with 3 corrects before it.
+         const broken = [
+            mk('broken', at[3], true, 'id2'),
+            mk('broken', at[2], true, 'id4'),
+            mk('broken', at[1], true, 'id6'),
+            mk('broken', at[0], false, 'id8')
+         ]
+         // "stale": three corrects but spread wider than the 7-day window.
+         const stale = [
+            mk('stale', at[4], true, 'idA'),
+            mk('stale', at[2], true, 'idB'),
+            mk('stale', at[0], true, 'idC')
+         ]
+         return dbCtx.quiz._detectNewlyMasteredCards([...streak, ...broken, ...stale], 3, 7)
+      }, { at: [at(0), at(1), at(2), at(3), at(20)] })
+      expect(result).toEqual(['streak'])
+   })
+
+   test('_calculateCardPerformance takes oldestAnswerDate from answeredAt', async ({ harness }) => {
+      const at5 = at(5)
+      const result = await harness.evaluate(({ older, newer }) => {
+         const card = new Card({ id: 'c1', deckId: 'd' })
+         const answers = [
+            new QuestionAnswer({ id: 'aaa', answeredAt: newer, cardId: 'c1', answeredCorrectly: true }),
+            new QuestionAnswer({ id: 'zzz', answeredAt: older, cardId: 'c1', answeredCorrectly: false })
+         ]
+         const [perf] = dbCtx.quiz._calculateCardPerformance([card], answers, 30)
+         return { oldest: perf.oldestAnswerDate.toISOString(), successRate: perf.successRate }
+      }, { older: at5, newer: at(1) })
+      expect(result.oldest).toBe(at5)
+      expect(result.successRate).toBe(0.5)
    })
 })
