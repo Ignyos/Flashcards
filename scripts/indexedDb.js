@@ -8,8 +8,12 @@ const stores = {
    DECK: "deck"
 }
 
+// Bump together with a new onupgradeneeded rung. Export files record this as
+// schemaVersion so import can migrate or reject files from other app versions.
+const DB_VERSION = 4;
+
 let db;
-const request = indexedDB.open("ignyos.flashcards", 4);
+const request = indexedDB.open("ignyos.flashcards", DB_VERSION);
 
 request.onupgradeneeded = function(event) {
    // Use a local reference here. `db` is only published in onsuccess, after the
@@ -1600,5 +1604,101 @@ const dbCtx = {
             resolve(false);
          }
       }
+   },
+
+   //#region Export
+
+   /**
+    * Builds the two export file shapes. Pure data: no DOM, no downloads, so the
+    * page and the tests share one implementation. See docs/IMPORT_EXPORT_FORMAT.md.
+    */
+   exporter: {
+      KIND_FULL_BACKUP: "full-backup",
+      KIND_DECKS: "decks",
+
+      /** Every row of one store, as stored. */
+      async dumpStore(storeName) {
+         const store = getObjectStore(storeName, "readonly");
+         const req = store.getAll();
+         return new Promise((resolve, reject) => {
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+         });
+      },
+
+      /**
+       * Everything for every student, unmodified, for restoring on another device.
+       */
+      async fullBackup() {
+         const [accounts, accountDecks, decks, cards, quizzes, questionAnswers, metadata] = await Promise.all([
+            this.dumpStore(stores.ACCOUNT),
+            this.dumpStore(stores.ACCOUNT_DECK),
+            this.dumpStore(stores.DECK),
+            this.dumpStore(stores.CARD),
+            this.dumpStore(stores.QUIZ),
+            this.dumpStore(stores.QUESTION_ANSWER),
+            dbCtx.metadata.get()
+         ]);
+         return {
+            kind: this.KIND_FULL_BACKUP,
+            schemaVersion: DB_VERSION,
+            exportDate: new Date().toISOString(),
+            accounts,
+            accountDecks,
+            decks,
+            cards,
+            quizzes,
+            questionAnswers,
+            metadata: { selectedAccountId: metadata?.selectedAccountId ?? "" }
+         };
+      },
+
+      /**
+       * The chosen decks with their live cards only. No student data.
+       * `subjects` and `subjectId` are reserved for deck grouping and are
+       * written empty until that feature lands.
+       * @param {string[]} deckIds
+       */
+      async decks(deckIds) {
+         const decks = [];
+         for (const deckId of deckIds) {
+            const deck = await dbCtx.deck.get(deckId);
+            if (!deck) continue;
+            const cards = await dbCtx.card.byDeckId(deckId);
+            decks.push({
+               deckId: deck.id,
+               title: deck.title,
+               subjectId: null,
+               cards: cards.map(card => ({
+                  id: card.id,
+                  shortPhrase: card.shortPhrase,
+                  phrase: card.phrase,
+                  answer: card.answer
+               }))
+            });
+         }
+         return {
+            kind: this.KIND_DECKS,
+            schemaVersion: DB_VERSION,
+            exportDate: new Date().toISOString(),
+            subjects: [],
+            decks
+         };
+      },
+
+      /** Row counts per store, for the "Everything" preview. */
+      async counts() {
+         const names = [stores.ACCOUNT, stores.DECK, stores.CARD, stores.QUIZ, stores.QUESTION_ANSWER];
+         const results = await Promise.all(names.map(n => this.dumpStore(n)));
+         return {
+            accounts: results[0].length,
+            decks: results[1].length,
+            cards: results[2].filter(c => !c.deletedDate).length,
+            quizzes: results[3].length,
+            questionAnswers: results[4].length
+         };
+      }
    }
+
+   //#endregion
 }

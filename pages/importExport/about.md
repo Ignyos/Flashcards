@@ -4,7 +4,7 @@ File format: see [docs/IMPORT_EXPORT_FORMAT.md](../../docs/IMPORT_EXPORT_FORMAT.
 
 ### Export Features
 - [x] Include app version and schema version in exported data
-- [x] Allow selective export (decks, quiz history, mastery data)
+- [x] Two export kinds: full backup (every student) and decks only (chosen decks, no student data)
 - [x] Show progress indicator or confirmation on export completion
 - [x] Offer data preview before export (counts of decks, cards, quizzes, etc.)
 

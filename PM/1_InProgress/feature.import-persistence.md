@@ -65,23 +65,23 @@ apart and reject or migrate files from other versions of the app.
 
 ### Export
 
-- [ ] The Export section offers **Everything** or **Decks only**. *Everything* is
+- [x] The Export section offers **Everything** or **Decks only**. *Everything* is
       described as including every student's decks, progress, and settings, so the
       choice is self-explanatory. *Decks only*
       shows a picker listing the current student's decks (title + live card count)
       with select-all; the Export button is disabled until at least one deck is
       chosen.
-- [ ] *Everything* writes a `kind: "full-backup"` file containing every row of
+- [x] *Everything* writes a `kind: "full-backup"` file containing every row of
       every store (`account`, `accountDeck`, `deck`, `card`, `quiz`,
       `questionAnswer`) plus `metadata`, unmodified.
-- [ ] *Decks only* writes a `kind: "decks"` file with the chosen decks and their
+- [x] *Decks only* writes a `kind: "decks"` file with the chosen decks and their
       **live** cards (soft-deleted excluded), `subjects: []`, and `subjectId: null`
       on each deck. No account, quiz, answer, or mastery data.
-- [ ] Both files carry `schemaVersion` equal to the current IndexedDB version and
+- [x] Both files carry `schemaVersion` equal to the current IndexedDB version and
       `exportDate`. Filenames distinguish the kinds, e.g.
       `flashcards-backup-<YYYY-MM-DD>.json` and
       `flashcards-decks-<YYYY-MM-DD>.json`.
-- [ ] The export preview reflects the current choice (store counts for
+- [x] The export preview reflects the current choice (store counts for
       *Everything*; deck and card counts for the chosen decks for *Decks only*).
 
 ### Import: detection and validation
@@ -146,6 +146,16 @@ apart and reject or migrate files from other versions of the app.
 - [ ] `pages/importExport/about.md` checklist updated.
 
 ## Notes
+
+**Slice 1 (export) done.** `dbCtx.exporter` (`scripts/indexedDb.js`) builds both
+shapes as pure data: `fullBackup()`, `decks(deckIds)`, `counts()`, plus a
+`dumpStore()` helper. `DB_VERSION` is now a named constant shared by
+`indexedDB.open` and the exporters. The page keeps only UI: mode radios, the deck
+picker (built in `load()` from `stateMgr.decks`), mode-aware preview, and
+`exportData()` delegating to the exporter. Tests: 7 export tests across
+`export: full backup`, `export: decks only`, and `dbCtx.exporter`, including a
+second seeded student to prove decks-only exports never leak another student's
+data. Format doc rewritten; import section marked as specification pending.
 
 Current import (`pages/importExport/importExport.js` `importData`) assigns parsed
 arrays onto `stateMgr` fields nothing reads and never touches `dbCtx`; the success
