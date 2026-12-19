@@ -77,6 +77,11 @@ Simply visit [flashcards.ignyos.com](https://flashcards.ignyos.com) to start usi
 - `dataModels.js` - Data structure definitions
 - Page modules in `/pages` - Individual feature implementations
 
+### Testing
+Automated tests run in a real browser with Playwright Test (`npm test`). See
+[docs/TESTING.md](./docs/TESTING.md) for setup, the two test styles, and how to add
+tests for a new page.
+
 ## 🔧 Configuration
 
 ### Learning Algorithm Settings

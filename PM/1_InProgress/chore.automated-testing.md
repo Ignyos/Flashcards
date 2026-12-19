@@ -11,11 +11,11 @@ on every change instead of relying only on manual browser checks.
 
 ## Acceptance criteria
 
-- [ ] Choose and document a test runner that fits the app's no-build, global-script
+- [x] Choose and document a test runner that fits the app's no-build, global-script
       architecture (scripts are plain `<script>` tags with shared globals such as
       `stateMgr`, `dbCtx`, `page`, and `messageCenter`). Record the decision and
       how to run the tests in `README.md` or a `docs/` note.
-- [ ] Add a `package.json` (or equivalent) with a single `test` command that runs
+- [x] Add a `package.json` (or equivalent) with a single `test` command that runs
       the whole suite locally; the production site must remain deployable as static
       files with no build step.
 - [ ] Unit tests cover pure logic in `scripts/dataModels.js` (defaults, clamping
@@ -28,11 +28,26 @@ on every change instead of relying only on manual browser checks.
       (invalid JSON, unrecognized structure, merge vs. overwrite) and export payload
       shape, so the format is locked down before the AI deck-generation workflow
       depends on it.
-- [ ] Tests run in CI via a GitHub Actions workflow on pull requests into `dev` and
+- [x] Tests run in CI via a GitHub Actions workflow on pull requests into `dev` and
       `main`, and a failing suite blocks the merge.
-- [ ] Document how to add tests for a new page so future tasks include coverage.
+- [x] Document how to add tests for a new page so future tasks include coverage.
 
 ## Notes
+
+**Decision (slice 1):** Playwright Test is the single runner. The app's scripts are
+implicit globals that cannot be ES-imported, and `indexedDb.js` opens the database
+at load time, so a real browser with real IndexedDB avoids any shim and matches how
+the app was already verified manually. Alternatives considered: `node:test` +
+Playwright hybrid (two runners), and Vitest + jsdom + `fake-indexeddb` (needs a
+global-script shim and has IndexedDB fidelity gaps).
+
+Scaffolding: `package.json` (`npm test`), `playwright.config.js` (auto-starts
+`http-server` on 8731, one worker because tests share a browser-profile
+IndexedDB), `tests/fixtures.js` (`harness` fixture resets the DB per test),
+`tests/harness.html` (loads app globals without `onload` wiring for unit-level
+tests), `tests/smoke.spec.js`, `.github/workflows/tests.yml`, and
+`docs/TESTING.md`. No production code changed. Branch protection still needs the
+`Tests / playwright` check marked required in repo settings for it to block merges.
 
 The app has no module system or bundler; pages assign to a global `page` object and
 rely on `window.onload` wiring in `index.html`. Candidate approaches to evaluate:

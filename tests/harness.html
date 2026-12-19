@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+   <meta charset="utf-8">
+   <title>Test Harness - Ignyos Flashcards</title>
+   <!--
+      Loads the app's global scripts without the index.html onload wiring so
+      unit-level tests can call classes and helpers directly via page.evaluate().
+      Keep the script order identical to index.html.
+   -->
+   <script src="../scripts/helpers.js"></script>
+   <script src="../scripts/dataModels.js"></script>
+   <script src="../scripts/api.js"></script>
+   <script src="../scripts/app.js"></script>
+   <script src="../scripts/indexedDb.js"></script>
+   <script src="../scripts/state.js"></script>
+</head>
+<body>
+   <script>
+      let stateMgr, app, page, api
+      window.harnessReady = ensureDbReady()
+   </script>
+</body>
+</html>
