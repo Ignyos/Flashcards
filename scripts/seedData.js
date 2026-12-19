@@ -196,12 +196,11 @@ async function addQuizData(accountId = null, quizCount = 3) {
             const cardId = quiz.allCardIds[j]
             const isCorrect = Math.random() > 0.3 // 70% correct rate
             
-            // Create unique timestamp for each answer to avoid ID collisions
-            // Add quiz index and question index to ensure uniqueness
+            // Spread answers over the last week so stats and mastery have history.
             const answerTime = new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000 + (i * 1000) + j).toISOString()
             
             const questionAnswer = new QuestionAnswer({
-               id: answerTime,
+               answeredAt: answerTime,
                accountId: accountId,
                quizId: quiz.id,
                cardId: cardId,

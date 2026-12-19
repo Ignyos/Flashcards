@@ -120,11 +120,16 @@ class Card {
 
 class QuestionAnswer {
    constructor(data = {}) {
-      this.id = Object.hasOwn(data, 'id') ? data.id : new Date().toISOString()
+      this.id = Object.hasOwn(data, 'id') ? data.id : newId(8)
       this.accountId = Object.hasOwn(data, 'accountId') ? data.accountId : ''
       this.quizId = Object.hasOwn(data, 'quizId') ? data.quizId : ''
       this.cardId = Object.hasOwn(data, 'cardId') ? data.cardId : ''
       this.answeredCorrectly = Object.hasOwn(data, 'answeredCorrectly') ? data.answeredCorrectly : false
+      /**
+       * @type {string} answeredAt ISO timestamp of when the answer was recorded.
+       * This, not `id`, is the time axis for pruning, mastery, and stats.
+       */
+      this.answeredAt = Object.hasOwn(data, 'answeredAt') ? data.answeredAt : new Date().toISOString()
    }
 }
 

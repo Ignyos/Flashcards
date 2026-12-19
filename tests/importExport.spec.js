@@ -32,11 +32,8 @@ async function seedAndOpenPage(harness) {
 
       const quiz = new Quiz({ accountId: acct.id, allDeckIds: [deckA.id], allCardIds: ['a1', 'a2'], answeredCardIds: ['a1', 'a2'], completeDate: new Date().toISOString() })
       await dbCtx.quiz.add(quiz)
-      // Ids double as timestamps and add() prunes outside the mastery window, so
-      // use recent, distinct ids that survive.
-      const t = Date.now()
-      await dbCtx.questionAnswer.add(new QuestionAnswer({ id: new Date(t - 2000).toISOString(), accountId: acct.id, quizId: quiz.id, cardId: 'a1', answeredCorrectly: true }))
-      await dbCtx.questionAnswer.add(new QuestionAnswer({ id: new Date(t - 1000).toISOString(), accountId: acct.id, quizId: quiz.id, cardId: 'a2', answeredCorrectly: false }))
+      await dbCtx.questionAnswer.add(new QuestionAnswer({ accountId: acct.id, quizId: quiz.id, cardId: 'a1', answeredCorrectly: true }))
+      await dbCtx.questionAnswer.add(new QuestionAnswer({ accountId: acct.id, quizId: quiz.id, cardId: 'a2', answeredCorrectly: false }))
       return { accountId: acct.id, deckA: deckA.id, deckB: deckB.id, quizId: quiz.id }
    })
 

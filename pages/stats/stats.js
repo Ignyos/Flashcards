@@ -223,7 +223,7 @@ page = {
       for (const card of deckCards) {
          const cardAnswers = deckAnswers
             .filter(answer => answer.cardId === card.id)
-            .sort((a, b) => new Date(b.id) - new Date(a.id)) // Most recent first
+            .sort((a, b) => new Date(b.answeredAt) - new Date(a.answeredAt)) // Most recent first
             .slice(0, masteryThreshold) // Take only the most recent n
          
          recentDeckAnswers.push(...cardAnswers)
@@ -242,7 +242,7 @@ page = {
       for (const card of deckCards) {
          const cardAnswers = deckAnswers
             .filter(answer => answer.cardId === card.id)
-            .sort((a, b) => new Date(b.id) - new Date(a.id)) // Most recent first
+            .sort((a, b) => new Date(b.answeredAt) - new Date(a.answeredAt)) // Most recent first
             .slice(0, masteryThreshold) // Take only the most recent n
          
          let successRate = null
