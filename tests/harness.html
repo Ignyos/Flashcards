@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+   <meta charset="utf-8">
+   <title>Test Harness - Ignyos Flashcards</title>
+   <!--
+      Loads the app's global scripts without the index.html onload wiring so
+      unit-level tests can call classes and helpers directly via page.evaluate().
+      Keep the script order identical to index.html.
+   -->
+   <script src="../scripts/helpers.js"></script>
+   <script src="../scripts/dataModels.js"></script>
+   <script src="../scripts/api.js"></script>
+   <script src="../scripts/app.js"></script>
+   <script>
+      // Test-only instrumentation for the IndexedDB open sequence. Records
+      // whether the app's `db` global was already set when the open request's
+      // success handler ran, so tests can assert db is published only after
+      // the upgrade transaction has committed. Must run before indexedDb.js.
+      window.__dbOpenTrace = { dbSetBeforeSuccess: null }
+      const __open = indexedDB.open.bind(indexedDB)
+      indexedDB.open = function (...args) {
+         const req = __open(...args)
+         let userSuccess = null
+         Object.defineProperty(req, 'onsuccess', {
+            configurable: true,
+            get() { return userSuccess },
+            set(fn) {
+               userSuccess = fn
+               req.addEventListener('success', function (event) {
+                  window.__dbOpenTrace.dbSetBeforeSuccess = (typeof db !== 'undefined') && !!db
+                  if (fn) fn.call(req, event)
+               }, { once: true })
+            }
+         })
+         return req
+      }
+   </script>
+   <script src="../scripts/indexedDb.js"></script>
+   <script src="../scripts/state.js"></script>
+</head>
+<body>
+   <script>
+      let stateMgr, app, page, api
+      window.harnessReady = ensureDbReady()
+   </script>
+</body>
+</html>

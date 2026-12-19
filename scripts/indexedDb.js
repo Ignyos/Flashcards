@@ -12,7 +12,11 @@ let db;
 const request = indexedDB.open("ignyos.flashcards", 3);
 
 request.onupgradeneeded = function(event) {
-   db = event.target.result;
+   // Use a local reference here. `db` is only published in onsuccess, after the
+   // version-change transaction commits; otherwise ensureDbReady() can resolve
+   // while the upgrade is still running and the first transaction throws
+   // "A version change transaction is running".
+   const db = event.target.result;
    const oldVersion = event.oldVersion;
 
    // Migration: Drop entire database if version is less than 2

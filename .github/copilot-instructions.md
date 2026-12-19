@@ -25,3 +25,17 @@ unless the user requests it.
 
 After any code or documentation changes, always include a suggested commit message in the final
 response. Do not create a commit unless the user explicitly requests it.
+
+# Third-party libraries
+
+The site is static with no build step and must work offline. Do not add CDN
+`<script>` or `<link>` tags. Vendor browser libraries under `lib/<name>/` with their
+LICENSE, record them in `lib/README.md`, and load them on demand with `loadAsset()`
+from `scripts/helpers.js` (see `loadQuill()`), so only the pages that use a library
+download it. When updating a vendored library, follow the steps in `lib/README.md`.
+
+When preparing a release (merging `dev` into `main` or creating a release tag),
+check each library listed in `lib/README.md` against its latest upstream release.
+If any is behind, report the current and latest versions and suggest a
+`chore.update-<name>.md` task in `PM/0_Backlog/` for the upgrade; do not perform
+the upgrade as part of the release itself.
