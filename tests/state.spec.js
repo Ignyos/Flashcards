@@ -188,8 +188,13 @@ test.describe('quiz', () => {
          const firstCard = stateMgr.card?.id
          const all = [...stateMgr.quiz.allCardIds]
 
+         // QuestionAnswer.id defaults to an ISO timestamp (ms resolution) and is the
+         // store's primary key; a tight loop can collide on fast machines, so give
+         // each answer a distinct id like real usage (seconds apart) would.
+         let tick = Date.now()
          for (const id of all) {
-            await dbCtx.questionAnswer.add(new QuestionAnswer({ accountId, quizId: stateMgr.quiz.id, cardId: id, answeredCorrectly: true }))
+            const answerId = new Date(tick++).toISOString()
+            await dbCtx.questionAnswer.add(new QuestionAnswer({ id: answerId, accountId, quizId: stateMgr.quiz.id, cardId: id, answeredCorrectly: true }))
             await stateMgr.updateAnsweredCardIds(id)
          }
          const nextAfterAll = stateMgr.getNextCardId()

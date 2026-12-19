@@ -96,7 +96,26 @@ Also noted, not changed: `dbCtx.quiz.add` and `questionAnswer.add` read
 not initialised the handler throws and the returned promise never settles. Tests
 seed those stores with raw requests to avoid it.
 
-Final suite: 49 tests, ~25 s locally, one Chromium worker.
+Final suite: 50 tests, ~25 s locally, one Chromium worker.
+
+**Found by the first CI run (PR #4):**
+
+- `QuestionAnswer.id` defaults to a millisecond ISO timestamp and is the primary
+  key; a tight loop in `state.spec.js` collided on the faster Ubuntu runner. The
+  test now assigns distinct ids; the underlying fragility is tracked in
+  `PM/0_Backlog/bugfix.question-answer-id-collision.md`.
+- **Production bug fixed here:** `indexedDb.js` assigned the global `db` inside
+  `onupgradeneeded`, so `ensureDbReady()` could resolve while the version-change
+  transaction was still open and the app's first transaction threw
+  `InvalidStateError: A version change transaction is running`. Under load this
+  made the full-app smoke test fail deterministically; on a slow device it would
+  break a first-time user's initial boot. `db` is now published only in
+  `onsuccess`. A regression test in `indexedDb.spec.js`, backed by an
+  open-request trace in `tests/harness.html`, fails with the old code and passes
+  with the fix.
+- `tests/fixtures.js` no longer treats a `blocked` `deleteDatabase` as success;
+  it waits for `success` (with a 10 s guard) so a lingering connection from the
+  previous test cannot leave the next test on a half-deleted database.
 
 The app has no module system or bundler; pages assign to a global `page` object and
 rely on `window.onload` wiring in `index.html`. Candidate approaches to evaluate:

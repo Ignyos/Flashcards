@@ -19,6 +19,23 @@ test.describe('schema', () => {
       expect(result.version).toBe(3)
       expect(result.metadata).toMatchObject({ id: 1, selectedAccountId: '' })
    })
+
+   test('db is not published before the open request succeeds', async ({ harness }) => {
+      // Regression: db used to be assigned inside onupgradeneeded, so on a slow
+      // or busy machine ensureDbReady() could resolve mid-upgrade and the first
+      // transaction threw "A version change transaction is running". The timing
+      // race is hard to force, so observe the cause directly via the harness's
+      // open-request trace: on a cold database (which triggers an upgrade), `db`
+      // must still be unset at the moment the open request's success handler runs.
+      await harness.goto('/tests/blank.html')
+      await harness.evaluate(() => new Promise(r => { const q = indexedDB.deleteDatabase('ignyos.flashcards'); q.onsuccess = q.onerror = () => r(undefined) }))
+      await harness.goto('/tests/harness.html')
+      const result = await harness.evaluate(() => window.harnessReady.then(() => ({
+         dbSetBeforeSuccess: window.__dbOpenTrace.dbSetBeforeSuccess,
+         dbSetAfter: !!db
+      })))
+      expect(result).toEqual({ dbSetBeforeSuccess: false, dbSetAfter: true })
+   })
 })
 
 test.describe('account', () => {
