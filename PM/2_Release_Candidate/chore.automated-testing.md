@@ -24,7 +24,7 @@ on every change instead of relying only on manual browser checks.
 - [x] Integration tests cover `scripts/indexedDb.js` and `scripts/state.js`
       against a fake or in-memory IndexedDB, including account creation, deck and
       card CRUD, and quiz creation/answer tracking.
-- [ ] Integration tests cover the Import / Export page's import validation
+- [x] Integration tests cover the Import / Export page's import validation
       (invalid JSON, unrecognized structure, merge vs. overwrite) and export payload
       shape, so the format is locked down before the AI deck-generation workflow
       depends on it.
@@ -79,6 +79,24 @@ Tests run against real IndexedDB in Chromium rather than a fake; `state.spec.js`
 stubs `app.initSiteHeader` and `messageCenter` since `StateManager` calls them.
 Mutation-checked: removing the `deletedDate` filter and the open-quiz close each
 produced exactly one failing test.
+
+**Slice 4:** `tests/importExport.spec.js` (10 tests) drives the real page after
+seeding via `dbCtx`. Export: top-level payload keys, filename pattern, account
+scoping of decks/quizzes/answers/mastery/settings, unchecked sections export
+empty with struck-through preview lines, disabled button when nothing is
+selected, preview counts. Import: non-JSON, unrecognized structure, merge
+(appends decks, shallow-merges settings), overwrite (replaces both), legacy
+`quizzes` key, and export → re-import round-trip. The payload test found that
+exported decks contain no cards (`exportData` reads `deck.cards`, which
+`DeckListItem` lacks); the assertion pins current behavior with a KNOWN BUG
+comment and `PM/0_Backlog/bugfix.export-includes-cards.md` tracks the fix.
+
+Also noted, not changed: `dbCtx.quiz.add` and `questionAnswer.add` read
+`stateMgr.account.settings` inside their `onsuccess` handlers; if `stateMgr` is
+not initialised the handler throws and the returned promise never settles. Tests
+seed those stores with raw requests to avoid it.
+
+Final suite: 49 tests, ~25 s locally, one Chromium worker.
 
 The app has no module system or bundler; pages assign to a global `page` object and
 rely on `window.onload` wiring in `index.html`. Candidate approaches to evaluate:
