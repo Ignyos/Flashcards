@@ -644,16 +644,24 @@ const dbCtx = {
             return [];
          }
       },
-      async add(answer) {
-         try {
-            const store = getObjectStore(stores.QUESTION_ANSWER, "readwrite");
-            const request = store.add(answer);
+      /**
+       * Adds a QuestionAnswer, then prunes this account/card's history to the
+       * mastery window and streak threshold.
+       * @param {QuestionAnswer} answer
+       * @param {AccountSettings} [settings] Settings to prune with. Defaults to the
+       *    stored settings of `answer.accountId`, so callers outside the UI (import,
+       *    seeding, tests) do not need `stateMgr`.
+       */
+      async add(answer, settings = null) {
+         const store = getObjectStore(stores.QUESTION_ANSWER, "readwrite");
+         const request = store.add(answer);
 
-            return new Promise((resolve, reject) => {
-               request.onsuccess = async function(event) {
-                  // Prune old QuestionAnswers for this account/card
-                  const masteryThreshold = stateMgr.account.settings.masteryStreakCount;
-                  const masteryWindowDays = stateMgr.account.settings.masteryWindowDays;
+         return new Promise((resolve, reject) => {
+            request.onsuccess = async function(event) {
+               try {
+                  const s = settings ?? (await dbCtx.account.byId(answer.accountId)).settings;
+                  const masteryThreshold = s.masteryStreakCount;
+                  const masteryWindowDays = s.masteryWindowDays;
                   const windowStart = new Date();
                   windowStart.setDate(windowStart.getDate() - masteryWindowDays);
                   const allAnswers = await dbCtx.questionAnswer.byAccountId(answer.accountId, "");
@@ -674,15 +682,16 @@ const dbCtx = {
                      }
                   }
                   resolve();
-               };
+               } catch (error) {
+                  console.error("Answer added but pruning failed:", error);
+                  reject(error);
+               }
+            };
 
-               request.onerror = function(event) {
-                  reject("Answer not added");
-               };
-            });
-         } catch (error) {
-            console.error(error);
-         }
+            request.onerror = function(event) {
+               reject(event.target.error ?? new Error("Answer not added"));
+            };
+         });
       },
       async delete(answerId) {
          try {
@@ -919,15 +928,22 @@ const dbCtx = {
             return false
          }
       },
-      async add(quiz) {
-         try {
-            const store = getObjectStore(stores.QUIZ, "readwrite");
-            const request = store.add(quiz);
+      /**
+       * Adds a Quiz, then prunes this account's completed quizzes older than the
+       * stats history window.
+       * @param {Quiz} quiz
+       * @param {AccountSettings} [settings] Settings to prune with. Defaults to the
+       *    stored settings of `quiz.accountId`.
+       */
+      async add(quiz, settings = null) {
+         const store = getObjectStore(stores.QUIZ, "readwrite");
+         const request = store.add(quiz);
 
-            return new Promise((resolve, reject) => {
-               request.onsuccess = async function(event) {
-                  // Prune old Quizzes for this account
-                  const statsHistoryDays = stateMgr.account.settings.statsHistoryAgeInDays;
+         return new Promise((resolve, reject) => {
+            request.onsuccess = async function(event) {
+               try {
+                  const s = settings ?? (await dbCtx.account.byId(quiz.accountId)).settings;
+                  const statsHistoryDays = s.statsHistoryAgeInDays;
                   const cutoffDate = new Date();
                   cutoffDate.setDate(cutoffDate.getDate() - statsHistoryDays);
                   const allQuizzes = await dbCtx.quiz.byAccountId(quiz.accountId);
@@ -937,15 +953,16 @@ const dbCtx = {
                      }
                   }
                   resolve();
-               };
+               } catch (error) {
+                  console.error("Quiz added but pruning failed:", error);
+                  reject(error);
+               }
+            };
 
-               request.onerror = function(event) {
-                  reject("Quiz not added");
-               };
-            });
-         } catch (error) {
-            console.error(error);
-         }
+            request.onerror = function(event) {
+               reject(event.target.error ?? new Error("Quiz not added"));
+            };
+         });
       },
       async update(quiz) {
          try {
@@ -1006,14 +1023,18 @@ const dbCtx = {
 
             return await new Promise((resolve, reject) => {
                request.onsuccess = async function(event) {
-                  const answers = event.target.result;
-                  const cardIds = answers.map(answer => answer.cardId);
-                  const cards = await dbCtx.card.byIdArray(cardIds);
-                  const results = cards.map(card => {
-                     const answer = answers.find(answer => answer.cardId === card.id);
-                     return new CardListItem(card, answer);
-                  });
-                  resolve(results);
+                  try {
+                     const answers = event.target.result;
+                     const cardIds = answers.map(answer => answer.cardId);
+                     const cards = await dbCtx.card.byIdArray(cardIds);
+                     const results = cards.map(card => {
+                        const answer = answers.find(answer => answer.cardId === card.id);
+                        return new CardListItem(card, answer);
+                     });
+                     resolve(results);
+                  } catch (error) {
+                     reject(error);
+                  }
                };
 
                request.onerror = function(event) {

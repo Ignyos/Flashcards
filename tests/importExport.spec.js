@@ -30,17 +30,13 @@ async function seedAndOpenPage(harness) {
       await dbCtx.card.add(new Card({ id: 'a2', deckId: deckA.id, shortPhrase: 'A2', phrase: '<p>A2?</p>', answer: '<p>a2</p>' }))
       await dbCtx.card.add(new Card({ id: 'b1', deckId: deckB.id, shortPhrase: 'B1', phrase: '<p>B1?</p>', answer: '<p>b1</p>' }))
 
-      // dbCtx.quiz.add and questionAnswer.add consult stateMgr (not booted yet in
-      // the harness), so write these records directly and await each request.
-      const put = (storeName, value) => new Promise((resolve, reject) => {
-         const req = getObjectStore(storeName, 'readwrite').add(value)
-         req.onsuccess = () => resolve(undefined)
-         req.onerror = () => reject(req.error)
-      })
       const quiz = new Quiz({ accountId: acct.id, allDeckIds: [deckA.id], allCardIds: ['a1', 'a2'], answeredCardIds: ['a1', 'a2'], completeDate: new Date().toISOString() })
-      await put(stores.QUIZ, quiz)
-      await put(stores.QUESTION_ANSWER, new QuestionAnswer({ id: '2025-01-01T00:00:00.000Z', accountId: acct.id, quizId: quiz.id, cardId: 'a1', answeredCorrectly: true }))
-      await put(stores.QUESTION_ANSWER, new QuestionAnswer({ id: '2025-01-01T00:00:01.000Z', accountId: acct.id, quizId: quiz.id, cardId: 'a2', answeredCorrectly: false }))
+      await dbCtx.quiz.add(quiz)
+      // Ids double as timestamps and add() prunes outside the mastery window, so
+      // use recent, distinct ids that survive.
+      const t = Date.now()
+      await dbCtx.questionAnswer.add(new QuestionAnswer({ id: new Date(t - 2000).toISOString(), accountId: acct.id, quizId: quiz.id, cardId: 'a1', answeredCorrectly: true }))
+      await dbCtx.questionAnswer.add(new QuestionAnswer({ id: new Date(t - 1000).toISOString(), accountId: acct.id, quizId: quiz.id, cardId: 'a2', answeredCorrectly: false }))
       return { accountId: acct.id, deckA: deckA.id, deckB: deckB.id, quizId: quiz.id }
    })
 

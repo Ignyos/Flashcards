@@ -212,3 +212,133 @@ test.describe('card', () => {
       expect(result.nextExists).toBe(false)
    })
 })
+
+test.describe('quiz and questionAnswer add', () => {
+   // These methods prune history after the write. They used to read settings from
+   // the stateMgr global inside an async onsuccess handler with no error path, so
+   // any failure left the caller's promise pending forever. None of these tests
+   // boot stateMgr; every call must settle well inside the test timeout.
+
+   test('questionAnswer.add works without stateMgr and prunes beyond the streak threshold', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A', settings: { masteryStreakCount: 2, reviewCycleDays: 30, masteryWindowDays: 30 } })
+         await dbCtx.account.add(acct)
+         const base = Date.now()
+         for (let i = 0; i < 4; i++) {
+            await dbCtx.questionAnswer.add(new QuestionAnswer({
+               id: new Date(base + i * 1000).toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true
+            }))
+         }
+         const remaining = await dbCtx.questionAnswer.allForAccount(acct.id)
+         return { count: remaining.length, ids: remaining.map(a => a.id).sort(), newest: new Date(base + 3000).toISOString() }
+      })
+      expect(result.count).toBe(2)
+      expect(result.ids[1]).toBe(result.newest)
+   })
+
+   test('questionAnswer.add prunes answers older than the mastery window', async ({ harness }) => {
+      const count = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A', settings: { masteryStreakCount: 10, reviewCycleDays: 30, masteryWindowDays: 7 } })
+         await dbCtx.account.add(acct)
+         const old = new Date(); old.setDate(old.getDate() - 10)
+         await dbCtx.questionAnswer.add(new QuestionAnswer({ id: old.toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }))
+         await dbCtx.questionAnswer.add(new QuestionAnswer({ accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }))
+         return (await dbCtx.questionAnswer.allForAccount(acct.id)).length
+      })
+      expect(count).toBe(1)
+   })
+
+   test('questionAnswer.add accepts explicit settings instead of loading the account', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A', settings: { masteryStreakCount: 10 } })
+         await dbCtx.account.add(acct)
+         const base = Date.now()
+         for (let i = 0; i < 3; i++) {
+            await dbCtx.questionAnswer.add(
+               new QuestionAnswer({ id: new Date(base + i * 1000).toISOString(), accountId: acct.id, quizId: 'q', cardId: 'c1', answeredCorrectly: true }),
+               { masteryStreakCount: 1, masteryWindowDays: 30 })
+         }
+         return (await dbCtx.questionAnswer.allForAccount(acct.id)).length
+      })
+      expect(result).toBe(1)
+   })
+
+   test('questionAnswer.add rejects on a duplicate key instead of hanging', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A' })
+         await dbCtx.account.add(acct)
+         // Use a current timestamp so the first answer survives window pruning.
+         const id = new Date().toISOString()
+         await dbCtx.questionAnswer.add(new QuestionAnswer({ id, accountId: acct.id, quizId: 'q', cardId: 'c1' }))
+         const started = performance.now()
+         try {
+            await dbCtx.questionAnswer.add(new QuestionAnswer({ id, accountId: acct.id, quizId: 'q', cardId: 'c2' }))
+            return { rejected: false }
+         } catch (e) {
+            return { rejected: true, name: e?.name, ms: performance.now() - started }
+         }
+      })
+      expect(result.rejected).toBe(true)
+      expect(result.name).toBe('ConstraintError')
+      expect(result.ms).toBeLessThan(2000)
+   })
+
+   test('questionAnswer.add rejects when the account cannot be loaded for pruning', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const started = performance.now()
+         try {
+            await dbCtx.questionAnswer.add(new QuestionAnswer({ accountId: 'missing', quizId: 'q', cardId: 'c1' }))
+            return { rejected: false }
+         } catch (e) {
+            return { rejected: true, ms: performance.now() - started }
+         }
+      })
+      expect(result.rejected).toBe(true)
+      expect(result.ms).toBeLessThan(2000)
+   })
+
+   test('quiz.add works without stateMgr and prunes completed quizzes past the stats window', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A', settings: { statsHistoryAgeInDays: 30 } })
+         await dbCtx.account.add(acct)
+         const old = new Date(); old.setDate(old.getDate() - 60)
+         const recent = new Date(); recent.setDate(recent.getDate() - 5)
+         await dbCtx.quiz.add(new Quiz({ id: 'old', accountId: acct.id, completeDate: old.toISOString() }))
+         await dbCtx.quiz.add(new Quiz({ id: 'recent', accountId: acct.id, completeDate: recent.toISOString() }))
+         await dbCtx.quiz.add(new Quiz({ id: 'open', accountId: acct.id }))
+         const ids = (await dbCtx.quiz.allForAccount(acct.id)).map(q => q.id).sort()
+         return ids
+      })
+      expect(result).toEqual(['open', 'recent'])
+   })
+
+   test('quiz.add rejects on a duplicate key instead of hanging', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A' })
+         await dbCtx.account.add(acct)
+         await dbCtx.quiz.add(new Quiz({ id: 'dup', accountId: acct.id }))
+         const started = performance.now()
+         try {
+            await dbCtx.quiz.add(new Quiz({ id: 'dup', accountId: acct.id }))
+            return { rejected: false }
+         } catch (e) {
+            return { rejected: true, name: e?.name, ms: performance.now() - started }
+         }
+      })
+      expect(result).toMatchObject({ rejected: true, name: 'ConstraintError' })
+      expect(result.ms).toBeLessThan(2000)
+   })
+
+   test('quiz.results builds CardListItems and settles even with no answers', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const acct = new Account({ name: 'A' })
+         await dbCtx.account.add(acct)
+         await dbCtx.card.add(new Card({ id: 'c1', deckId: 'd', shortPhrase: 'One' }))
+         await dbCtx.questionAnswer.add(new QuestionAnswer({ accountId: acct.id, quizId: 'q1', cardId: 'c1', answeredCorrectly: true }))
+         const withAnswers = await dbCtx.quiz.results(acct.id, 'q1')
+         const empty = await dbCtx.quiz.results(acct.id, 'nope')
+         return { count: withAnswers.length, isItem: withAnswers[0] instanceof CardListItem, correct: withAnswers[0].correct, empty }
+      })
+      expect(result).toEqual({ count: 1, isItem: true, correct: true, empty: [] })
+   })
+})
