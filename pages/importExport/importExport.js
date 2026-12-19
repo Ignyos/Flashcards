@@ -203,11 +203,20 @@ page = {
             settings: {}
          }
          if (decksChecked) {
-            exportData.decks = stateMgr.decks ? stateMgr.decks.map(deck => ({
-               deckId: deck.deckId,
-               title: deck.title,
-               cards: deck.cards
-            })) : []
+            // dbCtx.card.byDeckId already excludes soft-deleted cards, matching the preview count.
+            exportData.decks = await Promise.all((stateMgr.decks ?? []).map(async deck => {
+               const cards = await dbCtx.card.byDeckId(deck.deckId)
+               return {
+                  deckId: deck.deckId,
+                  title: deck.title,
+                  cards: cards.map(card => ({
+                     id: card.id,
+                     shortPhrase: card.shortPhrase,
+                     phrase: card.phrase,
+                     answer: card.answer
+                  }))
+               }
+            }))
          }
          if (quizChecked) {
             exportData.quizHistory = await dbCtx.quiz.allForAccount(accountId)

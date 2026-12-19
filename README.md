@@ -69,7 +69,7 @@ Simply visit [flashcards.ignyos.com](https://flashcards.ignyos.com) to start usi
 ### Data Storage
 - **Local Storage**: All data stored in your browser
 - **No Server Required**: Complete privacy - your data never leaves your device
-- **Export/Import**: JSON-based backup system for data portability
+- **Export/Import**: JSON-based backup system for data portability (format in [docs/IMPORT_EXPORT_FORMAT.md](./docs/IMPORT_EXPORT_FORMAT.md))
 
 ### Key Components
 - `app.js` - Core application routing and management
