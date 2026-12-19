@@ -17,7 +17,7 @@ tasks contain the details and acceptance criteria.
 - [Group decks under optional subjects](./0_Backlog/feature.deck-subject-groups.md)
 - [Move Import/Export to a dedicated page](./2_Release_Candidate/feature.dedicated-import-export-page.md)
 - [Add a bring-your-own AI deck-generation workflow](./0_Backlog/feature.bring-your-own-ai-deck-generation.md)
-- [Add automated unit and integration tests](./0_Backlog/chore.automated-testing.md)
+- [Add automated unit and integration tests](./1_InProgress/chore.automated-testing.md)
 
 The AI workflow should align with the Import/Export format and the subject-grouping
 design so generated decks and sets can be imported consistently.
