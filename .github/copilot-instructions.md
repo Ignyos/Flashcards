@@ -26,6 +26,22 @@ unless the user requests it.
 After any code or documentation changes, always include a suggested commit message in the final
 response. Do not create a commit unless the user explicitly requests it.
 
+# Tests
+
+The Playwright suite in `tests/` (see `docs/TESTING.md`) is part of every code
+change, not a separate task. Keep it in step with the code:
+
+- New features and pages: add tests covering the new behavior, using the `harness`
+  fixture from `tests/fixtures.js` and `/tests/harness.html` for unit-level cases.
+- Bug fixes: add a regression test that fails before the fix and passes after it.
+- Removed or refactored behavior: update or delete the affected tests in the same
+  change; never leave tests skipped or pinned to obsolete behavior without a
+  comment and a linked task.
+- Run `npm test` before declaring a change complete, and fix or explain any
+  failure. A task is not ready for `2_Release_Candidate/` with a red suite.
+- Prefer stable `id`s or `data-*` attributes over user-facing text in selectors so
+  copy changes do not break tests.
+
 # Third-party libraries
 
 The site is static with no build step and must work offline. Do not add CDN
