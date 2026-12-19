@@ -146,6 +146,13 @@ page = {
       } else {
          stateMgr.card = new Card()
       }
+      try {
+         await loadQuill()
+      } catch (err) {
+         console.error(err)
+         messageCenter.addError('Unable to load the card editor.')
+         return
+      }
       document.getElementById('site-header').classList.add('blur')
       app.formModal('question-modal-bg', this.getCardModal())
    },

@@ -57,6 +57,15 @@ newId length/charset/uniqueness, getRandomNElements distinctness, cap, zero).
 `dbCtx.card.exists`. Mutation-checked: breaking the clamp and the rounding each
 produced a failing test.
 
+**Quill vendored (found during slice 2):** the full-app smoke test was flaky
+because `index.html` loaded Quill synchronously from `cdn.quilljs.com`. Quill
+1.3.6 is now committed under `lib/quill/` and loaded on demand by `loadQuill()`
+(`scripts/helpers.js`) from `showCardModal` in `flashcards.js`, so no page makes
+an external request and only the card editor downloads it. Verified in the
+browser: zero non-localhost requests across Home, Flashcards, and the card editor;
+editor renders, saves HTML, and reloads existing content; second open reuses the
+loaded script. Policy recorded in `lib/README.md` and `.github/copilot-instructions.md`.
+
 The app has no module system or bundler; pages assign to a global `page` object and
 rely on `window.onload` wiring in `index.html`. Candidate approaches to evaluate:
 

@@ -64,6 +64,7 @@ Simply visit [flashcards.ignyos.com](https://flashcards.ignyos.com) to start usi
 - **CSS Grid & Flexbox**: Modern, responsive layout system
 - **IndexedDB**: Client-side storage for offline functionality
 - **Modular Design**: Clean separation of concerns across page modules
+- **No CDN dependencies**: Third-party libraries are vendored in `/lib` and loaded on demand
 
 ### Data Storage
 - **Local Storage**: All data stored in your browser
