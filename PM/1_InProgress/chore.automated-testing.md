@@ -18,7 +18,7 @@ on every change instead of relying only on manual browser checks.
 - [x] Add a `package.json` (or equivalent) with a single `test` command that runs
       the whole suite locally; the production site must remain deployable as static
       files with no build step.
-- [ ] Unit tests cover pure logic in `scripts/dataModels.js` (defaults, clamping
+- [x] Unit tests cover pure logic in `scripts/dataModels.js` (defaults, clamping
       such as `masteryWindowDays` vs `reviewCycleDays`, list-item mapping) and
       `scripts/helpers.js`.
 - [ ] Integration tests cover `scripts/indexedDb.js` and `scripts/state.js`
@@ -48,6 +48,14 @@ IndexedDB), `tests/fixtures.js` (`harness` fixture resets the DB per test),
 tests), `tests/smoke.spec.js`, `.github/workflows/tests.yml`, and
 `docs/TESTING.md`. No production code changed. Branch protection still needs the
 `Tests / playwright` check marked required in repo settings for it to block merges.
+
+**Slice 2:** `tests/dataModels.spec.js` (9 tests: masteryWindowDays clamp,
+Account hydration, Quiz.isComplete, DeckListItem mapping and legacy defaults,
+CardListItem guard and score rounding) and `tests/helpers.spec.js` (5 tests:
+newId length/charset/uniqueness, getRandomNElements distinctness, cap, zero).
+`newCardId` is deferred to the IndexedDB integration slice since it depends on
+`dbCtx.card.exists`. Mutation-checked: breaking the clamp and the rounding each
+produced a failing test.
 
 The app has no module system or bundler; pages assign to a global `page` object and
 rely on `window.onload` wiring in `index.html`. Candidate approaches to evaluate:
