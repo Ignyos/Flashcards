@@ -16,7 +16,7 @@ tasks contain the details and acceptance criteria.
 
 - [Group decks under optional subjects](./0_Backlog/feature.deck-subject-groups.md)
 - [Move Import/Export to a dedicated page](./2_Release_Candidate/feature.dedicated-import-export-page.md)
-- [Persist imported data to IndexedDB](./1_InProgress/feature.import-persistence.md)
+- [Persist imported data to IndexedDB](./2_Release_Candidate/feature.import-persistence.md)
 - [Add a bring-your-own AI deck-generation workflow](./0_Backlog/feature.bring-your-own-ai-deck-generation.md)
 - [Add automated unit and integration tests](./2_Release_Candidate/chore.automated-testing.md)
 

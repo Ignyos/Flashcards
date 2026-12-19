@@ -75,23 +75,37 @@ async function captureExport(harness) {
    })
 }
 
-/** Feeds a JSON string through the page's import pipeline and returns the feedback. */
-async function importJson(harness, json, { confirmResult = false } = {}) {
-   return harness.evaluate(async ({ json, confirmResult }) => {
-      const origConfirm = window.confirm
-      let asked = false
-      window.confirm = () => { asked = true; return confirmResult }
-      try {
-         await new Promise(resolve => {
-            page.importFile(new File([json], 'import.json', { type: 'application/json' }))
-            setTimeout(resolve, 150)
+/**
+ * Feeds a JSON string through the page's import pipeline. `answers` is an
+ * ordered list of modal button values to click as modals appear (e.g.
+ * ['restore'] or ['skip', 'overwrite']). Returns feedback plus the modals seen.
+ */
+async function importJson(harness, json, answers = []) {
+   return harness.evaluate(async ({ json, answers }) => {
+      const seen = []
+      const queue = [...answers]
+      const observer = new MutationObserver(() => {
+         const modal = document.querySelector('.modal.choice')
+         if (!modal || modal.dataset.answered) return
+         modal.dataset.answered = '1'
+         seen.push({
+            title: modal.querySelector('.title')?.innerText ?? '',
+            buttons: [...modal.querySelectorAll('.modal-btn')].map(b => b.dataset.value)
          })
+         const value = queue.shift()
+         const btn = modal.querySelector(`.modal-btn[data-value="${value}"]`)
+         if (btn) setTimeout(() => btn.click(), 0)
+      })
+      observer.observe(document.body, { childList: true })
+      let result
+      try {
+         result = await page.importFile(new File([json], 'import.json', { type: 'application/json' }))
       } finally {
-         window.confirm = origConfirm
+         observer.disconnect()
       }
       const fb = document.getElementById('import-feedback')
-      return { text: fb.innerText, cls: fb.className, confirmAsked: asked }
-   }, { json, confirmResult })
+      return { result, text: fb.innerText, cls: fb.className, modals: seen }
+   }, { json, answers })
 }
 
 test.describe('export: full backup', () => {
@@ -215,69 +229,183 @@ test.describe('dbCtx.exporter', () => {
    })
 })
 
-test.describe('import', () => {
+test.describe('import: validation and detection', () => {
    test('rejects a file that is not JSON', async ({ harness }) => {
       await seedAndOpenPage(harness)
       const fb = await importJson(harness, 'not json at all')
-      expect(fb).toEqual({ text: 'Error: Invalid JSON file.', cls: 'import-feedback error', confirmAsked: false })
+      expect(fb).toMatchObject({ result: false, text: 'Error: Invalid JSON file.', cls: 'import-feedback error', modals: [] })
    })
 
-   test('rejects JSON with no recognizable sections', async ({ harness }) => {
+   test('rejects JSON with no recognizable kind or shape', async ({ harness }) => {
       await seedAndOpenPage(harness)
       const fb = await importJson(harness, JSON.stringify({ foo: 1, decks: 'nope' }))
+      expect(fb.result).toBe(false)
       expect(fb.text).toBe('Error: File does not contain recognizable flashcard data.')
-      expect(fb.cls).toBe('import-feedback error')
-      expect(fb.confirmAsked).toBe(false)
+      expect(fb.modals).toEqual([])
    })
 
-   test('merge (Cancel on the prompt) appends decks and shallow-merges settings', async ({ harness }) => {
+   test('rejects a file from a newer schema version before showing any modal', async ({ harness }) => {
       await seedAndOpenPage(harness)
-      const payload = JSON.stringify({
-         decks: [{ deckId: 'new1', title: 'Gamma', cards: [] }],
-         settings: { masteryStreakCount: 5 }
+      const fb = await importJson(harness, JSON.stringify({ kind: 'decks', schemaVersion: 99, decks: [] }))
+      expect(fb.result).toBe(false)
+      expect(fb.text).toBe('Error: This file was exported from a newer version of the app. Update the app and try again.')
+      expect(fb.modals).toEqual([])
+   })
+
+   test('rejects the whole file when one card is invalid and writes nothing', async ({ harness }) => {
+      const ids = await seedAndOpenPage(harness)
+      const file = { kind: 'decks', decks: [
+         { deckId: 'good', title: 'Good', cards: [{ id: 'g1', shortPhrase: 'G', phrase: 'p', answer: 'a' }] },
+         { deckId: 'bad', title: 'Bad', cards: [{ shortPhrase: 'no id', phrase: 'p', answer: 'a' }] }
+      ] }
+      const fb = await importJson(harness, JSON.stringify(file))
+      expect(fb.result).toBe(false)
+      expect(fb.text).toBe('Error: decks[1].cards[0].id is missing. Nothing was imported.')
+      expect(fb.modals).toEqual([])
+      const written = await harness.evaluate(async (accountId) => ({
+         good: !!(await dbCtx.deck.get('good')),
+         links: (await dbCtx.accountDeck.all(accountId)).length
+      }), ids.accountId)
+      expect(written).toEqual({ good: false, links: 2 })
+   })
+
+   test('detects kind by shape when the kind field is absent', async ({ harness }) => {
+      const ids = await seedAndOpenPage(harness)
+      const minimal = { decks: [{ deckId: 'shape1', title: 'Shape', cards: [{ id: 's1', shortPhrase: 'S', phrase: 'p', answer: 'a' }] }] }
+      const fb = await importJson(harness, JSON.stringify(minimal))
+      expect(fb.result).toBe(true)
+      expect(fb.text).toBe('Imported 1 deck, 1 cards.')
+      const linked = await harness.evaluate(async (accountId) => (await dbCtx.accountDeck.list(accountId)).map(d => d.title).sort(), ids.accountId)
+      expect(linked).toEqual(['Alpha', 'Beta', 'Shape'])
+   })
+})
+
+test.describe('import: decks file', () => {
+   test('adds new decks to the current student and refreshes the page', async ({ harness }) => {
+      const ids = await seedAndOpenPage(harness)
+      const file = { kind: 'decks', schemaVersion: 4, subjects: [], decks: [
+         { deckId: 'new1', title: 'Delta', subjectId: null, cards: [{ id: 'n1', shortPhrase: 'N1', phrase: '<p>q</p>', answer: '<p>a</p>' }, { id: 'n2', shortPhrase: 'N2', phrase: '<p>q</p>', answer: '<p>a</p>' }] }
+      ] }
+      const fb = await importJson(harness, JSON.stringify(file))
+      expect(fb).toMatchObject({ result: true, text: 'Imported 1 deck, 2 cards.', cls: 'import-feedback success', modals: [] })
+
+      // Page refreshed: deck picker and preview include the new deck.
+      await harness.check('#export-mode-decks')
+      const rows = await harness.locator('.deck-picker-row:not(.deck-picker-all)').allInnerTexts()
+      expect(rows.map(r => r.replace(/\s+/g, ' ').trim())).toEqual(['Alpha 2 cards', 'Beta 1 card', 'Delta 2 cards'])
+      await expect(harness.locator('.preview-line').first()).toHaveText('Decks: 3, Cards: 5')
+
+      // Persisted: survives reload, and the other student is untouched.
+      await harness.reload()
+      await expect(harness.locator('#page h1')).toHaveText('Import / Export')
+      const after = await harness.evaluate(async ({ accountId, otherId }) => ({
+         mine: (await dbCtx.accountDeck.list(accountId)).map(d => d.title).sort(),
+         other: (await dbCtx.accountDeck.list(otherId)).map(d => d.title),
+         cards: (await dbCtx.card.byDeckId('new1')).map(c => c.shortPhrase)
+      }), ids)
+      expect(after).toEqual({ mine: ['Alpha', 'Beta', 'Delta'], other: ['Gamma'], cards: ['N1', 'N2'] })
+   })
+
+   test('asks per existing deck; Replace swaps title and cards, Skip leaves it alone', async ({ harness }) => {
+      const ids = await seedAndOpenPage(harness)
+      const file = { kind: 'decks', decks: [
+         { deckId: ids.deckA, title: 'Alpha v2', cards: [{ id: 'a1', shortPhrase: 'A1 new', phrase: 'p', answer: 'a' }] },
+         { deckId: ids.deckB, title: 'Beta v2', cards: [{ id: 'bX', shortPhrase: 'BX', phrase: 'p', answer: 'a' }] }
+      ] }
+      const fb = await importJson(harness, JSON.stringify(file), ['overwrite', 'skip'])
+      expect(fb.modals).toEqual([
+         { title: 'Deck already exists', buttons: ['skip', 'overwrite'] },
+         { title: 'Deck already exists', buttons: ['skip', 'overwrite'] }
+      ])
+      expect(fb).toMatchObject({ result: true, text: 'Imported 1 deck (1 replaced, 1 skipped), 1 cards.', cls: 'import-feedback success' })
+
+      const after = await harness.evaluate(async ({ deckA, deckB }) => ({
+         aTitle: (await dbCtx.deck.get(deckA)).title,
+         aCards: (await dbCtx.card.byDeckId(deckA)).map(c => c.shortPhrase), // a2 removed
+         bTitle: (await dbCtx.deck.get(deckB)).title,
+         bCards: (await dbCtx.card.byDeckId(deckB)).map(c => c.shortPhrase)
+      }), ids)
+      expect(after).toEqual({ aTitle: 'Alpha v2', aCards: ['A1 new'], bTitle: 'Beta', bCards: ['B1'] })
+   })
+
+   test('dismissing the conflict modal counts as Skip', async ({ harness }) => {
+      const ids = await seedAndOpenPage(harness)
+      const file = { kind: 'decks', decks: [{ deckId: ids.deckA, title: 'Nope', cards: [] }] }
+      // No answer queued: the observer records the modal but clicks nothing, so
+      // dismiss it via the backdrop after it appears.
+      const fb = await harness.evaluate(async (json) => {
+         const p = page.importFile(new File([json], 'i.json', { type: 'application/json' }))
+         await new Promise(r => setTimeout(r, 200))
+         document.getElementById('modal-bg').click()
+         const result = await p
+         return { result, text: document.getElementById('import-feedback').innerText }
+      }, JSON.stringify(file))
+      expect(fb).toEqual({ result: false, text: 'Imported 0 decks (1 skipped), 0 cards.' })
+      const title = await harness.evaluate((deckA) => dbCtx.deck.get(deckA).then(d => d.title), ids.deckA)
+      expect(title).toBe('Alpha')
+   })
+
+   test('refuses a decks file when no student is selected', async ({ harness }) => {
+      await seedAndOpenPage(harness)
+      // Simulate the selection being lost after the page is built.
+      const fb = await harness.evaluate(async () => {
+         stateMgr.metaData.selectedAccountId = ''
+         const result = await page.importFile(new File([JSON.stringify({ kind: 'decks', decks: [{ deckId: 'x', title: 'X', cards: [] }] })], 'i.json', { type: 'application/json' }))
+         return { result, text: document.getElementById('import-feedback').innerText, written: !!(await dbCtx.deck.get('x')) }
       })
-      const fb = await importJson(harness, payload, { confirmResult: false })
-      expect(fb).toEqual({ text: 'Import successful!', cls: 'import-feedback success', confirmAsked: true })
-
-      const state = await harness.evaluate(() => ({
-         titles: stateMgr.decks.map(d => d.title),
-         masteryStreakCount: stateMgr.account.settings.masteryStreakCount,
-         reviewCycleDays: stateMgr.account.settings.reviewCycleDays
-      }))
-      expect(state.titles).toEqual(['Alpha', 'Beta', 'Gamma'])
-      expect(state.masteryStreakCount).toBe(5)
-      expect(state.reviewCycleDays).toBe(14)
+      expect(fb).toEqual({ result: false, text: 'Error: Select a student before importing decks.', written: false })
    })
+})
 
-   test('overwrite (OK on the prompt) replaces decks and settings', async ({ harness }) => {
-      await seedAndOpenPage(harness)
-      const payload = JSON.stringify({
-         decks: [{ deckId: 'only', title: 'Only', cards: [] }],
-         settings: { masteryStreakCount: 9 }
+test.describe('import: full backup', () => {
+   test('export → wipe → import round-trips every store and survives reload', async ({ harness }) => {
+      const ids = await seedAndOpenPage(harness)
+      const { data: backup } = await captureExport(harness)
+
+      // Wipe by restoring an empty backup, then confirm the device looks empty.
+      const wipe = { kind: 'full-backup', accounts: [], accountDecks: [], decks: [], cards: [], quizzes: [], questionAnswers: [], metadata: {} }
+      const wiped = await importJson(harness, JSON.stringify(wipe), ['restore'])
+      expect(wiped.result).toBe(true)
+      expect(await harness.evaluate(() => dbCtx.account.all().then(a => a.length))).toBe(0)
+
+      // Restore the real backup.
+      const fb = await importJson(harness, JSON.stringify(backup), ['restore'])
+      expect(fb.modals).toEqual([{ title: 'Restore full backup?', buttons: ['cancel', 'restore'] }])
+      expect(fb).toMatchObject({ result: true, text: 'Restored 2 students, 3 decks, 5 cards, 1 quizzes, 2 answers.', cls: 'import-feedback success' })
+
+      await harness.reload()
+      await expect(harness.locator('#page h1')).toHaveText('Import / Export')
+      await expect(harness.locator('.acct-name')).toHaveText('Exporter')
+      const after = await harness.evaluate(async ({ accountId, otherId, deckA, quizId }) => ({
+         names: (await dbCtx.account.all()).map(a => a.name).sort(),
+         cycle: (await dbCtx.account.byId(accountId)).settings.reviewCycleDays,
+         myDecks: (await dbCtx.accountDeck.list(accountId)).map(d => d.title).sort(),
+         otherDecks: (await dbCtx.accountDeck.list(otherId)).map(d => d.title),
+         mastered: (await dbCtx.accountDeck.all(accountId)).find(l => l.deckId === deckA).masteredCardIds,
+         liveCards: (await dbCtx.card.byDeckId(deckA)).map(c => c.id).sort(),
+         softDeletedKept: !!(await dbCtx.card.get('b2'))?.deletedDate,
+         quiz: (await dbCtx.quiz.allForAccount(accountId)).map(q => q.id),
+         answers: (await dbCtx.questionAnswer.allForAccount(accountId)).length,
+         selected: (await dbCtx.metadata.get()).selectedAccountId
+      }), ids)
+      expect(after).toEqual({
+         names: ['Exporter', 'Other'], cycle: 14, myDecks: ['Alpha', 'Beta'], otherDecks: ['Gamma'],
+         mastered: ['a1'], liveCards: ['a1', 'a2'], softDeletedKept: true,
+         quiz: [ids.quizId], answers: 2, selected: ids.accountId
       })
-      const fb = await importJson(harness, payload, { confirmResult: true })
-      expect(fb.text).toBe('Import successful!')
-
-      const state = await harness.evaluate(() => ({
-         titles: stateMgr.decks.map(d => d.title),
-         settings: stateMgr.account.settings
-      }))
-      expect(state.titles).toEqual(['Only'])
-      expect(state.settings).toEqual({ masteryStreakCount: 9 })
+      // And the export preview reflects the restored data without a manual refresh.
+      await expect(harness.locator('.preview-line').first()).toHaveText('Students: 2')
    })
 
-   test('accepts a legacy "quizzes" key as quiz history', async ({ harness }) => {
-      await seedAndOpenPage(harness)
-      const fb = await importJson(harness, JSON.stringify({ quizzes: [{ id: 'q1' }] }), { confirmResult: true })
-      expect(fb.text).toBe('Import successful!')
-      const history = await harness.evaluate(() => stateMgr.quizHistory)
-      expect(history).toEqual([{ id: 'q1' }])
-   })
-
-   test('an export can be re-imported without error', async ({ harness }) => {
-      await seedAndOpenPage(harness)
-      const { data } = await captureExport(harness)
-      const fb = await importJson(harness, JSON.stringify(data), { confirmResult: true })
-      expect(fb.text).toBe('Import successful!')
+   test('Cancel on the restore modal changes nothing', async ({ harness }) => {
+      const ids = await seedAndOpenPage(harness)
+      const wipe = { kind: 'full-backup', accounts: [], accountDecks: [], decks: [], cards: [], quizzes: [], questionAnswers: [], metadata: {} }
+      const fb = await importJson(harness, JSON.stringify(wipe), ['cancel'])
+      expect(fb).toMatchObject({ result: false, text: 'Restore cancelled. Nothing was changed.' })
+      expect(fb.modals).toHaveLength(1)
+      const names = await harness.evaluate(() => dbCtx.account.all().then(a => a.map(x => x.name).sort()))
+      expect(names).toEqual(['Exporter', 'Other'])
+      await expect(harness.locator('.acct-name')).toHaveText('Exporter')
+      expect(ids.accountId).toEqual(expect.any(String))
    })
 })

@@ -9,11 +9,11 @@ File format: see [docs/IMPORT_EXPORT_FORMAT.md](../../docs/IMPORT_EXPORT_FORMAT.
 - [x] Offer data preview before export (counts of decks, cards, quizzes, etc.)
 
 ### Import Features
-- [ ] Allow user to select and upload a previously exported JSON file
-- [ ] Validate file format and contents (decks, quiz history, mastery data, settings)
-- [ ] Prompt user to merge or overwrite imported data with current account data
-- [ ] Show a success or error message after import
-- [ ] Warn user if file is incompatible or invalid
+- [x] Allow user to select and upload a previously exported JSON file
+- [x] Validate file format and contents before writing; reject the whole file on any invalid record
+- [x] Full backup restores by replacing all data after confirmation; decks file adds to the current student with per-deck Replace / Skip
+- [x] Show a success or error message after import
+- [x] Warn user if file is incompatible or invalid (including files from a newer app version)
 - [ ] Security warning for importing data from untrusted sources
 
 ### General UX

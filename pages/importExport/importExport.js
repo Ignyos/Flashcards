@@ -279,8 +279,8 @@ page = {
 
    createImportSection() {
       return this.createSection(
-         'Import Flashcards',
-         'Select a previously exported JSON file to restore your flashcards, quizzes, and settings.',
+         'Import',
+         'Select a JSON file exported from this app. A full backup replaces everything on this device; a decks file adds decks to the current student.',
          (content) => {
             const left = document.createElement('div')
             left.className = 'ie-left'
@@ -304,7 +304,7 @@ page = {
 
             const importBtn = document.createElement('button')
             importBtn.className = 'action-button secondary'
-            importBtn.innerText = 'Import Data'
+            importBtn.innerText = 'Import'
             importBtn.id = 'import-data'
             importBtn.addEventListener('click', () => {
                fileInput.value = ''
@@ -330,50 +330,128 @@ page = {
       if (status) feedback.classList.add(status)
    },
 
+   /** Reads the file, then hands the parsed object to importData. Returns a promise so tests can await it. */
    importFile(file) {
-      const reader = new FileReader()
-      reader.onload = (e) => {
-         let data
-         try {
-            data = JSON.parse(e.target.result)
-         } catch (err) {
-            this.setImportFeedback('Error: Invalid JSON file.', 'error')
-            return
+      return new Promise((resolve) => {
+         const reader = new FileReader()
+         reader.onload = async (e) => {
+            let data
+            try {
+               data = JSON.parse(e.target.result)
+            } catch (err) {
+               this.setImportFeedback('Error: Invalid JSON file.', 'error')
+               resolve(false)
+               return
+            }
+            resolve(await this.importData(data))
          }
-         this.importData(data)
-      }
-      reader.readAsText(file)
+         reader.onerror = () => {
+            this.setImportFeedback('Error: Could not read the file.', 'error')
+            resolve(false)
+         }
+         reader.readAsText(file)
+      })
    },
 
-   importData(data) {
-      const hasDecks = Array.isArray(data.decks)
-      const hasQuiz = Array.isArray(data.quizHistory) || Array.isArray(data.quizzes)
-      const hasMastery = Array.isArray(data.masteryData)
-      const hasSettings = typeof data.settings === 'object'
-      if (!hasDecks && !hasQuiz && !hasMastery && !hasSettings) {
+   /**
+    * detect → version → migrate → validate → confirm → write → reload.
+    * @returns {Promise<boolean>} true if something was written.
+    */
+   async importData(data) {
+      const importer = dbCtx.importer
+      const kind = importer.detectKind(data)
+      if (!kind) {
          this.setImportFeedback('Error: File does not contain recognizable flashcard data.', 'error')
-         return
+         return false
       }
 
-      const overwrite = window.confirm('Do you want to overwrite your current data with the imported file? Click Cancel to merge instead.')
+      const version = importer.checkVersion(data)
+      if (!version.ok) {
+         this.setImportFeedback(`Error: ${version.error}`, 'error')
+         return false
+      }
+      data = importer.migrate(data, version.version)
+
+      const validation = importer.validate(data)
+      if (!validation.ok) {
+         this.setImportFeedback(`Error: ${validation.errors[0]} Nothing was imported.`, 'error')
+         return false
+      }
 
       try {
-         if (overwrite) {
-            if (hasDecks) stateMgr.decks = data.decks
-            if (hasQuiz) stateMgr.quizHistory = data.quizHistory || data.quizzes
-            if (hasMastery) stateMgr.masteryData = data.masteryData
-            if (hasSettings) stateMgr.account.settings = data.settings
-         } else {
-            if (hasDecks) stateMgr.decks = [...(stateMgr.decks || []), ...data.decks]
-            if (hasQuiz) stateMgr.quizHistory = [...(stateMgr.quizHistory || []), ...(data.quizHistory || data.quizzes || [])]
-            if (hasMastery) stateMgr.masteryData = [...(stateMgr.masteryData || []), ...data.masteryData]
-            if (hasSettings) Object.assign(stateMgr.account.settings, data.settings)
-         }
-         this.setImportFeedback('Import successful!', 'success')
+         if (kind === importer.KIND_FULL_BACKUP) return await this.importFullBackup(data)
+         return await this.importDecksFile(data)
       } catch (err) {
          console.error('Error importing data:', err)
-         this.setImportFeedback('Error importing data.', 'error')
+         this.setImportFeedback(`Error: Import failed (${err?.message ?? err}). Nothing was imported.`, 'error')
+         return false
       }
+   },
+
+   async importFullBackup(data) {
+      const studentCount = data.accounts.length
+      const choice = await app.choose({
+         title: 'Restore full backup?',
+         message: `This replaces ALL current data for ALL students on this device with the backup.\n\n`
+            + `Backup contains ${studentCount} student${studentCount === 1 ? '' : 's'}, ${data.decks.length} decks, `
+            + `${data.cards.length} cards, ${data.quizzes.length} quizzes.\n\nThis cannot be undone.`,
+         buttons: [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Replace everything', value: 'restore', danger: true }
+         ]
+      })
+      if (choice !== 'restore') {
+         this.setImportFeedback('Restore cancelled. Nothing was changed.')
+         return false
+      }
+
+      const summary = await dbCtx.importer.restoreFullBackup(data)
+      this.setImportFeedback(
+         `Restored ${summary.accounts} student${summary.accounts === 1 ? '' : 's'}, ${summary.decks} decks, `
+         + `${summary.cards} cards, ${summary.quizzes} quizzes, ${summary.questionAnswers} answers.`, 'success')
+      await this.afterImport()
+      return true
+   },
+
+   async importDecksFile(data) {
+      const accountId = stateMgr.account?.id
+      if (!accountId) {
+         this.setImportFeedback('Error: Select a student before importing decks.', 'error')
+         return false
+      }
+
+      const decide = async ({ title, existingTitle }) => {
+         const choice = await app.choose({
+            title: 'Deck already exists',
+            message: `"${existingTitle}" already exists for ${stateMgr.account.name}.\n\n`
+               + `Replace it with "${title}" from the file? Its cards will be replaced with the file's cards.`,
+            buttons: [
+               { label: 'Skip', value: 'skip' },
+               { label: 'Replace', value: 'overwrite', danger: true }
+            ]
+         })
+         return choice === 'overwrite' ? 'overwrite' : 'skip'
+      }
+
+      const s = await dbCtx.importer.importDecks(data, accountId, decide)
+      const parts = []
+      if (s.overwritten) parts.push(`${s.overwritten} replaced`)
+      if (s.skipped) parts.push(`${s.skipped} skipped`)
+      const detail = parts.length ? ` (${parts.join(', ')})` : ''
+      const written = s.added + s.overwritten
+      this.setImportFeedback(`Imported ${written} deck${written === 1 ? '' : 's'}${detail}, ${s.cards} cards.`, s.skipped && !written ? null : 'success')
+      await this.afterImport()
+      return written > 0
+   },
+
+   /** Reload state so the rest of the app and this page's export side reflect the import. */
+   async afterImport() {
+      await stateMgr.loadSite()
+      await stateMgr.loadDecks()
+      await app.initSiteHeader()
+      await this.buildDeckPicker()
+      this.updateExportBtnState()
+      await this.updatePreview()
    }
 
    //#endregion

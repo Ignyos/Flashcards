@@ -86,64 +86,64 @@ apart and reject or migrate files from other versions of the app.
 
 ### Import: detection and validation
 
-- [ ] The importer reads `kind`. If absent, it infers `full-backup` from a
+- [x] The importer reads `kind`. If absent, it infers `full-backup` from a
       top-level `accounts` array or `decks` from a top-level `decks` array whose
       entries have `cards`; anything else is rejected as unrecognized.
-- [ ] `schemaVersion` **newer** than the app's → rejected: "This file was exported
+- [x] `schemaVersion` **newer** than the app's → rejected: "This file was exported
       from a newer version of the app. Update the app and try again." **Equal** →
       accepted. **Older** → accepted and passed through the per-version migration
       ladder (empty today; structured so a rung can be added per DB version bump).
       **Missing** → treated as the oldest supported version.
-- [ ] The whole file is validated before anything is written. Any invalid record
+- [x] The whole file is validated before anything is written. Any invalid record
       (deck without `title` or `deckId`, card without `id`, backup row missing its
       key, unknown `kind`) rejects the file with a message naming the first problem
       and its location. No partial writes.
-- [ ] Unknown fields on records (for example a future `subjectId` value or
+- [x] Unknown fields on records (for example a future `subjectId` value or
       `subjects` entries) are ignored, not rejected.
 
 ### Import: full backup
 
-- [ ] A strong confirmation modal states that **all current data for all students
+- [x] A strong confirmation modal states that **all current data for all students
       will be replaced**. Cancelling writes nothing.
-- [ ] On confirm, every store is cleared and the file's rows are written, then
+- [x] On confirm, every store is cleared and the file's rows are written, then
       `metadata.selectedAccountId` is restored if that account exists in the file,
       otherwise cleared. `stateMgr` reloads and the app shows the restored data
       without a manual refresh.
-- [ ] A reload after import shows the same data (persistence verified).
+- [x] A reload after import shows the same data (persistence verified).
 
 ### Import: deck file
 
-- [ ] Decks are added to the **current student**: `Deck` + `Card` rows written,
+- [x] Decks are added to the **current student**: `Deck` + `Card` rows written,
       `AccountDeck` link created. A deck file cannot be imported when no student is
       selected (clear message).
-- [ ] For each deck whose `deckId` already exists for the current student, an app
+- [x] For each deck whose `deckId` already exists for the current student, an app
       modal asks to overwrite that deck. **Overwrite** replaces the deck's title and
       cards (cards not present in the file are removed). **Skip** leaves it
       untouched. Both choices are reported in the summary.
-- [ ] Imported `subjects` and `subjectId` values are ignored for now.
-- [ ] Success feedback summarizes what happened, e.g. "Imported 3 decks (1
+- [x] Imported `subjects` and `subjectId` values are ignored for now.
+- [x] Success feedback summarizes what happened, e.g. "Imported 3 decks (1
       overwritten, 1 skipped), 42 cards." `stateMgr` reloads and the export preview
       and deck lists update without a manual refresh.
 
 ### Tests and docs
 
-- [ ] Full-backup round trip: seed two students with decks, cards, quizzes,
+- [x] Full-backup round trip: seed two students with decks, cards, quizzes,
       answers, mastery and settings → export *Everything* → reset DB → import →
       `page.reload()` → every store matches the seed, selected student restored.
-- [ ] Deck-file round trip: export two of three decks → fresh student → import →
+- [x] Deck-file round trip: export two of three decks → fresh student → import →
       only those two decks exist for that student, cards match, no quiz/answer rows
       were created.
-- [ ] Deck-file overwrite and skip paths; import with no student selected.
-- [ ] Version handling: newer `schemaVersion` rejected with the expected message;
+- [x] Deck-file overwrite and skip paths; import with no student selected.
+- [x] Version handling: newer `schemaVersion` rejected with the expected message;
       missing `schemaVersion` on a minimal deck file accepted.
-- [ ] Whole-file rejection: a deck file with one invalid card among valid ones
+- [x] Whole-file rejection: a deck file with one invalid card among valid ones
       writes nothing.
-- [ ] Detection by `kind` and by shape when `kind` is absent.
-- [ ] Existing in-memory merge/overwrite tests in `tests/importExport.spec.js` are
+- [x] Detection by `kind` and by shape when `kind` is absent.
+- [x] Existing in-memory merge/overwrite tests in `tests/importExport.spec.js` are
       replaced; the export tests are updated to the new shapes.
-- [ ] `docs/IMPORT_EXPORT_FORMAT.md` rewritten for the two kinds, `schemaVersion`
+- [x] `docs/IMPORT_EXPORT_FORMAT.md` rewritten for the two kinds, `schemaVersion`
       rules, the reserved subject fields, and the minimal hand-made deck file.
-- [ ] `pages/importExport/about.md` checklist updated.
+- [x] `pages/importExport/about.md` checklist updated.
 
 ## Notes
 
@@ -172,24 +172,34 @@ card set, skip leaves everything including the `AccountDeck` link). 14 tests in
 `tests/importer.spec.js`, including an atomicity test that forces a
 `ConstraintError` mid-restore.
 
-Current import (`pages/importExport/importExport.js` `importData`) assigns parsed
-arrays onto `stateMgr` fields nothing reads and never touches `dbCtx`; the success
-message is misleading today.
+**Slice 3 (page wiring, tests, docs) done.** Added `app.choose()` to
+`scripts/app.js`: a promise-based modal with title, message, and labeled buttons
+(`danger` styling for destructive ones); resolves `null` on backdrop dismiss. The
+page's import path is now detect → version → migrate → validate → confirm →
+write → `afterImport()` (reloads `stateMgr`, header, deck picker, preview).
+`importFile()` returns a promise so tests can await the whole flow. Full-backup
+confirm shows what the file contains; deck conflicts ask Replace / Skip per deck,
+dismiss = Skip. Feedback summarizes counts. 11 UI tests in
+`tests/importExport.spec.js` drive the real modals via a MutationObserver helper:
+validation/detection (5), decks file (4, incl. reload persistence and the other
+student untouched), full backup (2, incl. export → wipe → restore → reload
+round-trip). `docs/IMPORT_EXPORT_FORMAT.md` import section is now the implemented
+behavior; `about.md` checklist updated. Suite: 85 tests.
 
-Relevant plumbing: `dbCtx.deck.add/update`, `dbCtx.accountDeck.addOrUpdate`,
-`dbCtx.card.add/update/delete`, `dbCtx.quiz.add` and `dbCtx.questionAnswer.add`
-(reject on error since #5, prune by the record's own account settings; for a
-full-backup restore write rows directly to the stores to avoid pruning on import),
-`dbCtx.*.deleteAllForAccount`, `stateMgr.loadSite()`. The IndexedDB version lives
-in `scripts/indexedDb.js` (`indexedDB.open("ignyos.flashcards", 4)`); expose it as a
-constant so export and import share it.
+**Known consequence, documented not changed:** decks are shared rows. Importing a
+decks file whose `deckId` already exists for a *different* student is not a
+conflict for the importing student, so the shared `Deck`/`Card` rows are updated
+without a prompt. Generated deck files should use fresh ids.
 
-Suggested implementation order, each slice leaving the suite green:
+**Deviations from the original criteria:** the strong-confirmation modal uses
+`app.choose()` rather than extending `app.confirm()`, since the latter is
+callback-based with fixed OK/Cancel buttons. The decks-file "no student" check
+reads `stateMgr.account` at import time rather than disabling the button, so a
+backup can still be restored when no student is selected.
 
-1. Export rework (both choices, pickers, previews, new file shapes) + format doc.
-2. Import core as `dbCtx`-level routines (validate → detect → version-check →
-   restore / add decks), harness-tested without the UI.
-3. Wire the page: modals, feedback, state reload; round-trip tests; checklist.
+**Original planning notes (for history):** before this task, `importData` assigned
+parsed arrays onto `stateMgr` fields nothing read and never touched `dbCtx`. The
+three slices above were the planned order and were followed as written.
 
 Prerequisites merged into `dev`: #5, #6, #7. This task unblocks
 `feature.bring-your-own-ai-deck-generation`, which should target the `kind:
