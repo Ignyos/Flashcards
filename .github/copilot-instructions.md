@@ -5,7 +5,8 @@ For substantial implementation work, use the repository's task board in `PM/`:
 - Read `PM/README.md` and use `PM/TEMPLATE.md` for task records.
 - Before starting, find the matching task in `PM/`. If one exists in `0_Backlog/`,
   move it to `1_InProgress/`. If none exists, create a focused task in `0_Backlog/`
-  from the template, then move it to `1_InProgress/`.
+  from the template, then move it to `1_InProgress/`. Commit this board change on
+  `main` before cutting the task branch so the board stays visible from `main`.
 - When implementation is complete and verified, update its acceptance criteria and
   move the task file to `2_Release_Candidate/`.
 - Move a task to `3_Done/` only after release or final acceptance.

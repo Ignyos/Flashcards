@@ -47,7 +47,9 @@ Branches mirror the board so several completed tasks can be released together:
 | `dev` | `2_Release_Candidate/` | Release queue. Task branches merge here when complete and verified. |
 | `main` | `3_Done/` | Deployed site (GitHub Pages). Only `dev` merges into `main`. |
 
-1. Start a task: branch from `dev` and move the task file to `1_InProgress/`.
+1. Start a task: on `main`, commit the board change (new task record and/or the
+   move to `1_InProgress/`), then sync `dev` with `main` and cut the task branch
+   from `dev`. This keeps the board visible from `main` even if the branch stalls.
 2. Finish a task: move the task file to `2_Release_Candidate/` in the same change,
    then open a pull request from the task branch into `dev`.
 3. Release: when the queued tasks in `dev` are ready to ship, open a pull request
@@ -55,6 +57,10 @@ Branches mirror the board so several completed tasks can be released together:
    that release.
 4. After a release, make sure `dev` contains `main` (fast-forward or merge) before
    cutting new task branches.
+
+Board-only edits (adding, moving, or editing task records and the roadmap) should
+land on `main` rather than live only in a task branch. If a working branch is
+carrying board changes that have not reached `dev` or `main`, bring them over.
 
 Hotfixes that cannot wait for the queue may branch from `main`; merge them into
 `main` and then back into `dev`.
