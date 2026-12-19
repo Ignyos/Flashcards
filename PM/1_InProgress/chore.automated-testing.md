@@ -21,7 +21,7 @@ on every change instead of relying only on manual browser checks.
 - [x] Unit tests cover pure logic in `scripts/dataModels.js` (defaults, clamping
       such as `masteryWindowDays` vs `reviewCycleDays`, list-item mapping) and
       `scripts/helpers.js`.
-- [ ] Integration tests cover `scripts/indexedDb.js` and `scripts/state.js`
+- [x] Integration tests cover `scripts/indexedDb.js` and `scripts/state.js`
       against a fake or in-memory IndexedDB, including account creation, deck and
       card CRUD, and quiz creation/answer tracking.
 - [ ] Integration tests cover the Import / Export page's import validation
@@ -65,6 +65,20 @@ an external request and only the card editor downloads it. Verified in the
 browser: zero non-localhost requests across Home, Flashcards, and the card editor;
 editor renders, saves HTML, and reloads existing content; second open reuses the
 loaded script. Policy recorded in `lib/README.md` and `.github/copilot-instructions.md`.
+
+**Slice 3:** `tests/indexedDb.spec.js` (11 tests: schema/stores/version,
+account add/exists/byName/update/delete and unique-name constraint,
+metadata → `account.current()`, accountDeck list join + account scoping +
+delete-leaves-shared-deck + update, card byDeckId filtering/sorting, card CRUD,
+`newCardId` collision avoidance) and `tests/state.spec.js` (12 tests: loadSite /
+setPage persistence, null account, deck sorting + selection + delete, selected-
+decks-have-cards, card load/update/delete sync, selected card persistence, quiz
+create from selected decks with cap, create → false with no cards, full
+answer-until-complete flow, createNewQuiz closes the open quiz, no-deck error).
+Tests run against real IndexedDB in Chromium rather than a fake; `state.spec.js`
+stubs `app.initSiteHeader` and `messageCenter` since `StateManager` calls them.
+Mutation-checked: removing the `deletedDate` filter and the open-quiz close each
+produced exactly one failing test.
 
 The app has no module system or bundler; pages assign to a global `page` object and
 rely on `window.onload` wiring in `index.html`. Candidate approaches to evaluate:
