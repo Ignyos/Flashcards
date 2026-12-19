@@ -1,5 +1,7 @@
 ## Import / Export Roadmap Checklist
 
+File format: see [docs/IMPORT_EXPORT_FORMAT.md](../../docs/IMPORT_EXPORT_FORMAT.md).
+
 ### Export Features
 - [x] Include app version and schema version in exported data
 - [x] Allow selective export (decks, quiz history, mastery data)

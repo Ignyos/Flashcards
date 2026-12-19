@@ -29,6 +29,8 @@ async function seedAndOpenPage(harness) {
       await dbCtx.card.add(new Card({ id: 'a1', deckId: deckA.id, shortPhrase: 'A1', phrase: '<p>A1?</p>', answer: '<p>a1</p>' }))
       await dbCtx.card.add(new Card({ id: 'a2', deckId: deckA.id, shortPhrase: 'A2', phrase: '<p>A2?</p>', answer: '<p>a2</p>' }))
       await dbCtx.card.add(new Card({ id: 'b1', deckId: deckB.id, shortPhrase: 'B1', phrase: '<p>B1?</p>', answer: '<p>b1</p>' }))
+      // Soft-deleted card: must be excluded from both the preview count and the export.
+      await dbCtx.card.add(new Card({ id: 'b2', deckId: deckB.id, shortPhrase: 'B2', phrase: '<p>gone</p>', answer: '<p>gone</p>', deletedDate: new Date().toISOString() }))
 
       const quiz = new Quiz({ accountId: acct.id, allDeckIds: [deckA.id], allCardIds: ['a1', 'a2'], answeredCardIds: ['a1', 'a2'], completeDate: new Date().toISOString() })
       await dbCtx.quiz.add(quiz)
@@ -96,11 +98,16 @@ test.describe('export', () => {
 
       expect(data.decks.map(d => d.title).sort()).toEqual(['Alpha', 'Beta'])
       expect(data.decks.map(d => d.deckId).sort()).toEqual([ids.deckA, ids.deckB].sort())
-      // KNOWN BUG (PM/0_Backlog/bugfix.export-includes-cards.md): exportData reads
-      // deck.cards, which DeckListItem does not have, so JSON.stringify drops the key
-      // and exports contain no card content. This pins current behavior; when the
-      // bug is fixed, assert `cards` is present with the deck's live cards instead.
-      for (const deck of data.decks) expect(Object.keys(deck).sort()).toEqual(['deckId', 'title'])
+      for (const deck of data.decks) expect(Object.keys(deck).sort()).toEqual(['cards', 'deckId', 'title'])
+
+      const alpha = data.decks.find(d => d.deckId === ids.deckA)
+      expect(alpha.cards.map(c => c.id).sort()).toEqual(['a1', 'a2'])
+      expect(alpha.cards.find(c => c.id === 'a1')).toEqual({ id: 'a1', shortPhrase: 'A1', phrase: '<p>A1?</p>', answer: '<p>a1</p>' })
+      const beta = data.decks.find(d => d.deckId === ids.deckB)
+      expect(beta.cards.map(c => c.id)).toEqual(['b1']) // b2 is soft-deleted
+      // Total exported cards must match the preview's "Cards:" count.
+      const exportedCards = data.decks.reduce((n, d) => n + d.cards.length, 0)
+      await expect(harness.locator('#export-preview')).toContainText(`Cards: ${exportedCards}`)
 
       expect(data.quizHistory).toHaveLength(1)
       expect(data.quizHistory[0].id).toBe(ids.quizId)
