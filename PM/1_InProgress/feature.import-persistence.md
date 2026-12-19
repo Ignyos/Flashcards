@@ -157,6 +157,21 @@ picker (built in `load()` from `stateMgr.decks`), mode-aware preview, and
 second seeded student to prove decks-only exports never leak another student's
 data. Format doc rewritten; import section marked as specification pending.
 
+**Slice 2 (import core) done.** `dbCtx.importer` (`scripts/indexedDb.js`), no
+UI: `detectKind` (explicit `kind`, shape fallback; an empty `decks` array is not
+a decks file), `checkVersion` (newer → the agreed message; missing → oldest
+supported; too old / non-integer → rejected), `migrate` (empty ladder, stamps
+`DB_VERSION`, does not mutate input), `validate` (collects every problem with its
+location, `errors[0]` is the user message; unknown fields ignored),
+`restoreFullBackup` (one transaction: clear all seven stores, put every row through
+the model constructors, restore `selectedAccountId` if present; abort leaves the
+database untouched and surfaces the first request error), and
+`importDecks(data, accountId, decide)` (per-deck transaction; `decide` is awaited
+for conflicts and returns `"overwrite"` or `"skip"`; overwrite replaces title and
+card set, skip leaves everything including the `AccountDeck` link). 14 tests in
+`tests/importer.spec.js`, including an atomicity test that forces a
+`ConstraintError` mid-restore.
+
 Current import (`pages/importExport/importExport.js` `importData`) assigns parsed
 arrays onto `stateMgr` fields nothing reads and never touches `dbCtx`; the success
 message is misleading today.
