@@ -53,14 +53,14 @@ test.describe('checkVersion', () => {
       const result = await harness.evaluate(() => {
          const i = dbCtx.importer
          return {
-            equal: i.checkVersion({ schemaVersion: 4 }),
+            equal: i.checkVersion({ schemaVersion: 5 }),
             missing: i.checkVersion({}),
-            newer: i.checkVersion({ schemaVersion: 5 }),
+            newer: i.checkVersion({ schemaVersion: 6 }),
             tooOld: i.checkVersion({ schemaVersion: 3 }),
-            notInt: i.checkVersion({ schemaVersion: '4' })
+            notInt: i.checkVersion({ schemaVersion: '5' })
          }
       })
-      expect(result.equal).toEqual({ ok: true, version: 4 })
+      expect(result.equal).toEqual({ ok: true, version: 5 })
       expect(result.missing).toEqual({ ok: true, version: 4 })
       expect(result.newer.ok).toBe(false)
       expect(result.newer.error).toBe('This file was exported from a newer version of the app. Update the app and try again.')
@@ -74,7 +74,7 @@ test.describe('checkVersion', () => {
          const out = dbCtx.importer.migrate(input, 4)
          return { outVersion: out.schemaVersion, inputUntouched: !('schemaVersion' in input), distinct: out !== input }
       })
-      expect(result).toEqual({ outVersion: 4, inputUntouched: true, distinct: true })
+      expect(result).toEqual({ outVersion: 5, inputUntouched: true, distinct: true })
    })
 })
 

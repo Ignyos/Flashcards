@@ -1,4 +1,6 @@
 page = {
+   subjects: [],
+
    get currentTab() {
       return stateMgr.account?.state?.selectedTab || 'decks'
    },
@@ -102,11 +104,17 @@ page = {
          stateMgr.deck = new Deck()
          stateMgr.isEditingDeck = false
       }
-      document.getElementById('site-header').classList.add('blur')
-      app.formModal('modal-bg', this.getDeckModal())
+      try {
+         const subjects = await dbCtx.subject.all()
+         document.getElementById('site-header').classList.add('blur')
+         app.formModal('modal-bg', this.getDeckModal(subjects))
+      } catch (error) {
+         console.error('Error loading subjects for deck modal:', error)
+         messageCenter.addError('Unable to load subjects.')
+      }
    },
 
-   getDeckModal() {
+   getDeckModal(subjects) {
       // Message text
       let message = document.createElement('div')
       message.classList.add('msg')
@@ -125,16 +133,55 @@ page = {
       titleInput.placeholder = 'New Deck Name'
       titleInput.value = stateMgr.deck.title || ''
 
+      const subjectField = document.createElement('div')
+      subjectField.classList.add('subject-field')
+      const subjectLabel = document.createElement('label')
+      subjectLabel.htmlFor = 'deck-subject'
+      subjectLabel.textContent = 'Subject'
+      const subjectSelect = document.createElement('select')
+      subjectSelect.id = 'deck-subject'
+      const noSubjectOption = document.createElement('option')
+      noSubjectOption.value = ''
+      noSubjectOption.textContent = '(none)'
+      subjectSelect.appendChild(noSubjectOption)
+      subjects.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+         .forEach(subject => {
+            const option = document.createElement('option')
+            option.value = subject.id
+            option.textContent = subject.name
+            subjectSelect.appendChild(option)
+         })
+      const newSubjectOption = document.createElement('option')
+      newSubjectOption.value = '__new_subject__'
+      newSubjectOption.textContent = '+ New subject...'
+      subjectSelect.appendChild(newSubjectOption)
+      subjectSelect.value = stateMgr.deck.subjectId || ''
+      subjectField.append(subjectLabel, subjectSelect)
+
+      const newSubjectInput = document.createElement('input')
+      newSubjectInput.id = 'new-subject-name'
+      newSubjectInput.type = 'text'
+      newSubjectInput.placeholder = 'New subject name'
+      newSubjectInput.setAttribute('aria-label', 'New subject name')
+      newSubjectInput.hidden = true
+      subjectSelect.addEventListener('change', () => {
+         newSubjectInput.hidden = subjectSelect.value !== '__new_subject__'
+         if (!newSubjectInput.hidden) newSubjectInput.focus()
+      })
+
       // Dropdown for existing decks
       let existingSelect = document.createElement('select')
       existingSelect.id = 'existing-decks'
       this.populateExistingDecks(existingSelect)
+      existingSelect.hidden = stateMgr.isEditingDeck
 
       let ele = document.createElement('div')
       ele.classList.add('modal')
       ele.classList.add('deck-modal') // Custom class for multi-input layout
       ele.appendChild(message)
       ele.appendChild(titleInput)
+      ele.appendChild(subjectField)
+      ele.appendChild(newSubjectInput)
       ele.appendChild(existingSelect)
       ele.appendChild(this.deckControls)
       return ele
@@ -370,21 +417,26 @@ page = {
             await stateMgr.addNewAccountDeck(deckListItem)
          }
       } else if (title) {
+         const subjectId = await this.getSelectedSubjectId()
+         if (subjectId === undefined) return
+
          // Check if we're editing an existing deck or creating a new one
          if (stateMgr.isEditingDeck) {
             // Edit existing deck
             stateMgr.deck.title = title
+            stateMgr.deck.subjectId = subjectId
             await dbCtx.deck.update(stateMgr.deck)
             await stateMgr.loadDecks()
          } else {
             // Create brand new deck
-            let newDeck = new Deck({title: title})
+            let newDeck = new Deck({title: title, subjectId})
             let newAccountDeck = new AccountDeck({accountId: stateMgr.account.id, deckId: newDeck.id})
             await dbCtx.deck.add(newDeck)
             await dbCtx.accountDeck.add(newAccountDeck)
             let deckListItem = new DeckListItem(newAccountDeck, newDeck)
             await stateMgr.addNewAccountDeck(deckListItem)
          }
+         this.subjects = await dbCtx.subject.all()
       } else {
          // No input provided
          if (!selectedDeckId && !title) {
@@ -396,6 +448,39 @@ page = {
       this.refreshTabs()
       document.getElementById('site-header').classList.remove('blur')
       app.hideModal()
+   },
+
+   async getSelectedSubjectId() {
+      const subjectSelect = document.getElementById('deck-subject')
+      const selectedId = subjectSelect?.value || ''
+      if (!selectedId) return null
+
+      if (selectedId === '__new_subject__') {
+         const input = document.getElementById('new-subject-name')
+         const name = input?.value.trim()
+         if (!name) {
+            messageCenter.addError('Subject name cannot be blank.')
+            input?.focus()
+            return undefined
+         }
+         const existing = await dbCtx.subject.byName(name)
+         if (existing) return existing.id
+         try {
+            return (await dbCtx.subject.add(new Subject({ name }))).id
+         } catch (error) {
+            if (error?.name !== 'ConstraintError') throw error
+            const duplicate = await dbCtx.subject.byName(name)
+            if (duplicate) return duplicate.id
+            throw error
+         }
+      }
+
+      const subject = await dbCtx.subject.get(selectedId)
+      if (!subject) {
+         messageCenter.addError('The selected subject is no longer available.')
+         return undefined
+      }
+      return subject.id
    },
 
    get cardControls() {
@@ -581,6 +666,7 @@ page = {
    async load() {
       await stateMgr.loadDecks()
       await stateMgr.loadCards()
+      this.subjects = await dbCtx.subject.all()
       this.refreshTabs()
    },
 
@@ -593,19 +679,250 @@ page = {
 
    populateDeckList(container) {
       container.innerHTML = ''
-      if (stateMgr.decks) {
-         stateMgr.decks.forEach(deck => {
-            container.appendChild(this.deckListItem(deck))
-         })
-      }
-      if (!stateMgr.decks || stateMgr.decks.length == 0) {
+      const decks = stateMgr.decks || []
+      if (decks.length === 0) {
          let ele = document.createElement('div')
          ele.classList.add('no-items')
          ele.innerText = 'Add a deck to get started.'
          container.appendChild(ele)
          
          document.getElementById('add-deck-btn')?.classList.add('attention')
+         return
       }
+
+      const subjectsById = new Map((this.subjects || []).map(subject => [subject.id, subject]))
+      const compareNames = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+      const ungroupedDecks = decks
+         .filter(deck => !deck.subjectId || !subjectsById.has(deck.subjectId))
+         .sort(compareNames)
+      ungroupedDecks.forEach(deck => container.appendChild(this.deckListItem(deck)))
+
+      const visibleSubjects = (this.subjects || [])
+         .filter(subject => decks.some(deck => deck.subjectId === subject.id))
+         .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      visibleSubjects.forEach(subject => {
+         const subjectDecks = decks
+            .filter(deck => deck.subjectId === subject.id)
+            .sort(compareNames)
+         container.appendChild(this.subjectGroup(subject, subjectDecks))
+      })
+   },
+
+   subjectGroup(subject, decks) {
+      const group = document.createElement('section')
+      group.classList.add('subject-group')
+      group.dataset.subjectId = subject.id
+
+      const header = this.subjectGroupHeader(subject, decks)
+      const deckList = document.createElement('div')
+      deckList.classList.add('subject-decks')
+      deckList.dataset.subjectDecks = ''
+      const expanded = stateMgr.account.settings.subjectStates?.[subject.id]?.expanded !== false
+      deckList.hidden = !expanded
+      decks.forEach(deck => deckList.appendChild(this.deckListItem(deck)))
+
+      group.append(header, deckList)
+      return group
+   },
+
+   subjectGroupHeader(subject, decks) {
+      const header = document.createElement('div')
+      header.classList.add('subject-header')
+      header.dataset.subjectHeader = ''
+
+      const expanded = stateMgr.account.settings.subjectStates?.[subject.id]?.expanded !== false
+      const toggle = document.createElement('button')
+      toggle.type = 'button'
+      toggle.classList.add('subject-toggle')
+      toggle.textContent = expanded ? '▾' : '▸'
+      toggle.setAttribute('aria-expanded', String(expanded))
+      toggle.setAttribute('aria-label', `${expanded ? 'Collapse' : 'Expand'} ${subject.name}`)
+      toggle.addEventListener('click', async () => {
+         const states = stateMgr.account.settings.subjectStates || {}
+         stateMgr.account.settings.subjectStates = {
+            ...states,
+            [subject.id]: { ...states[subject.id], expanded: !expanded }
+         }
+         await dbCtx.account.update(stateMgr.account)
+         this.refreshTabs()
+      })
+      header.appendChild(toggle)
+
+      const checkbox = document.createElement('input')
+      checkbox.type = 'checkbox'
+      checkbox.dataset.subjectSelect = ''
+      checkbox.setAttribute('aria-label', `Select all decks in ${subject.name}`)
+      const selectedCount = decks.filter(deck => deck.isSelected).length
+      checkbox.checked = selectedCount === decks.length
+      checkbox.indeterminate = selectedCount > 0 && selectedCount < decks.length
+      checkbox.addEventListener('change', async () => {
+         await this.toggleSubjectDecks(decks, checkbox.checked)
+      })
+      header.appendChild(checkbox)
+
+      const title = document.createElement('div')
+      title.classList.add('subject-title')
+      title.textContent = subject.name
+      header.appendChild(title)
+
+      const rename = document.createElement('button')
+      rename.type = 'button'
+      rename.classList.add('edit', 'subject-rename')
+      rename.setAttribute('aria-label', `Rename ${subject.name}`)
+      rename.title = `Rename ${subject.name}`
+      rename.addEventListener('click', () => {
+         const group = header.parentElement
+         header.replaceWith(this.subjectGroupHeaderEditing(subject, decks))
+         group?.querySelector('.subject-name-input')?.focus()
+      })
+      header.appendChild(rename)
+
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.classList.add('trash', 'subject-delete')
+      remove.setAttribute('aria-label', `Delete ${subject.name}`)
+      remove.title = `Delete ${subject.name}`
+      remove.addEventListener('click', async () => await this.deleteSubject(subject))
+      header.appendChild(remove)
+      return header
+   },
+
+   subjectGroupHeaderEditing(subject, decks) {
+      const header = document.createElement('div')
+      header.classList.add('subject-header', 'subject-header-editing')
+      header.dataset.subjectHeader = ''
+
+      const title = document.createElement('input')
+      title.type = 'text'
+      title.classList.add('subject-name-input')
+      title.value = subject.name
+      title.setAttribute('aria-label', `Subject name for ${subject.name}`)
+      title.addEventListener('keydown', async event => {
+         if (event.key === 'Enter') {
+            event.preventDefault()
+            await this.renameSubject(subject.id, title.value)
+         } else if (event.key === 'Escape') {
+            this.refreshTabs()
+         }
+      })
+      const expanded = stateMgr.account.settings.subjectStates?.[subject.id]?.expanded !== false
+      const toggle = document.createElement('button')
+      toggle.type = 'button'
+      toggle.classList.add('subject-toggle')
+      toggle.textContent = expanded ? '▾' : '▸'
+      toggle.setAttribute('aria-expanded', String(expanded))
+      toggle.setAttribute('aria-label', `${expanded ? 'Collapse' : 'Expand'} ${subject.name}`)
+      toggle.addEventListener('click', async () => {
+         const states = stateMgr.account.settings.subjectStates || {}
+         stateMgr.account.settings.subjectStates = {
+            ...states,
+            [subject.id]: { ...states[subject.id], expanded: !expanded }
+         }
+         await dbCtx.account.update(stateMgr.account)
+         this.refreshTabs()
+      })
+      header.appendChild(toggle)
+
+      const checkbox = document.createElement('input')
+      checkbox.type = 'checkbox'
+      checkbox.dataset.subjectSelect = ''
+      checkbox.setAttribute('aria-label', `Select all decks in ${subject.name}`)
+      const selectedCount = decks.filter(deck => deck.isSelected).length
+      checkbox.checked = selectedCount === decks.length
+      checkbox.indeterminate = selectedCount > 0 && selectedCount < decks.length
+      checkbox.addEventListener('change', async () => {
+         await this.toggleSubjectDecks(decks, checkbox.checked)
+      })
+      header.append(checkbox, title)
+
+      const save = document.createElement('button')
+      save.type = 'button'
+      save.classList.add('check', 'subject-save')
+      save.setAttribute('aria-label', `Save subject name ${subject.name}`)
+      save.addEventListener('click', async () => await this.renameSubject(subject.id, title.value))
+      header.appendChild(save)
+
+      const cancel = document.createElement('button')
+      cancel.type = 'button'
+      cancel.classList.add('subject-cancel')
+      cancel.textContent = '×'
+      cancel.setAttribute('aria-label', 'Cancel subject rename')
+      cancel.addEventListener('click', () => this.refreshTabs())
+      header.appendChild(cancel)
+      return header
+   },
+
+   async renameSubject(subjectId, name) {
+      const normalizedName = name.trim()
+      if (!normalizedName) {
+         messageCenter.addError('Subject name cannot be blank.')
+         document.querySelector('.subject-name-input')?.focus()
+         return
+      }
+
+      const existing = await dbCtx.subject.byName(normalizedName)
+      if (existing && existing.id !== subjectId) {
+         messageCenter.addError(`A subject named "${existing.name}" already exists.`)
+         document.querySelector('.subject-name-input')?.focus()
+         return
+      }
+
+      try {
+         await dbCtx.subject.rename(subjectId, normalizedName)
+      } catch (error) {
+         if (error?.message === 'A subject with that name already exists.') {
+            messageCenter.addError(`A subject named "${normalizedName}" already exists.`)
+            document.querySelector('.subject-name-input')?.focus()
+            return
+         }
+         console.error('Error renaming subject:', error)
+         messageCenter.addError('Unable to rename subject.')
+         return
+      }
+      this.subjects = await dbCtx.subject.all()
+      this.refreshTabs()
+   },
+
+   async deleteSubject(subject) {
+      const choice = await app.choose({
+         title: 'Delete subject?',
+         message: `Delete "${subject.name}" and ungroup its decks for all students? No decks will be deleted.`,
+         buttons: [
+            { label: 'CANCEL', value: 'cancel' },
+            { label: 'DELETE', value: 'delete', danger: true }
+         ]
+      })
+      if (choice !== 'delete') return
+
+      try {
+         await dbCtx.subject.delete(subject.id)
+      } catch (error) {
+         console.error('Error deleting subject:', error)
+         messageCenter.addError('Unable to delete subject.')
+         return
+      }
+      this.subjects = await dbCtx.subject.all()
+      await stateMgr.loadDecks()
+      this.refreshTabs()
+   },
+
+   async toggleSubjectDecks(decks, isSelected) {
+      try {
+         for (const deck of decks) {
+            const accountDeck = new AccountDeck({ ...deck, isSelected })
+            await dbCtx.accountDeck.update(accountDeck)
+            deck.isSelected = isSelected
+         }
+      } catch (error) {
+         console.error('Error updating subject deck selection:', error)
+         messageCenter.addError('Unable to update deck selection.')
+         await stateMgr.loadDecks()
+         this.refreshTabs()
+         return
+      }
+      await stateMgr.checkSelectedDecksHaveCards()
+      await app.initSiteHeader()
+      this.refreshTabs()
    },
 
    deckListItem(deck) {
@@ -628,6 +945,7 @@ page = {
       if (stateMgr.account.state.selectedDeckId == deck.deckId) {
          ele.classList.add('item-selected')
          ele.appendChild(document.createElement('div')) // Placeholder for alignment
+         ele.appendChild(this.editDeckDetailsBtn(deck))
          ele.appendChild(this.editDeckBtn(deck))
          ele.appendChild(this.deleteDeckBtn(deck))
       } else {
@@ -651,6 +969,17 @@ page = {
          document.getElementById('edit-deck').focus()
       })
       return ele
+   },
+
+   editDeckDetailsBtn(deck) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.classList.add('deck-details')
+      button.textContent = '⋯'
+      button.setAttribute('aria-label', `Edit details for ${deck.title}`)
+      button.title = `Edit details for ${deck.title}`
+      button.addEventListener('click', () => this.showDeckModal(deck.toDeck()))
+      return button
    },
 
    deleteDeckBtn(deck) {
@@ -736,6 +1065,7 @@ page = {
 
          // Update the database
          const accountDeck = new AccountDeck({
+            ...deck,
             accountId: stateMgr.account.id,
             deckId: deckId,
             isSelected: isSelected
@@ -746,6 +1076,7 @@ page = {
          // Check if selected decks have cards and update the Quiz Me button state
          await stateMgr.checkSelectedDecksHaveCards()
          await app.initSiteHeader()
+         this.refreshTabs()
       } catch (error) {
          console.error('Error toggling deck selection:', error)
       }

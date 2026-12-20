@@ -331,26 +331,65 @@ li:hover .disabled {
 .modal.deck-modal {
     display: grid;
     padding: 1em;
-    grid-template-areas: 'msg msg' 'input input' 'select select'
-        'ctrls ctrls';
-    grid-template-rows: 6rem 3.5rem 3.5rem 3.5rem;
-    height: 15rem;
+    grid-template-areas: 'msg' 'title' 'subject' 'new-subject' 'select' 'ctrls';
+    grid-template-columns: minmax(0, 1fr);
+    gap: .5rem;
+    width: min(32rem, calc(100vw - 2rem));
+    min-width: 0;
+    max-height: calc(100vh - 2rem);
+    height: fit-content;
+    overflow-y: auto;
 }
 
-.modal.deck-modal > input {
-    grid-area: input;
+.modal.deck-modal > .msg {
+    grid-area: msg;
 }
 
-.modal.deck-modal > select {
+.modal.deck-modal > #deck-title {
+    grid-area: title;
+}
+
+.modal.deck-modal > .subject-field {
+    grid-area: subject;
+}
+
+.modal.deck-modal > #new-subject-name {
+    grid-area: new-subject;
+}
+
+.modal.deck-modal > #existing-decks {
     grid-area: select;
+}
+
+.modal.deck-modal .subject-field {
+    display: grid;
+    gap: .3rem;
+    color: #FFFFFFBB;
+}
+
+.modal.deck-modal .subject-field select,
+.modal.deck-modal > #existing-decks {
     font-size: 1.2em;
     color: #000000bb;
     padding: .3em;
-    margin: 0.5em 1em;
     border-radius: .2em;
     border: solid 1px #00000080;
     outline: none;
     background-color: white;
+}
+
+.modal.deck-modal > input {
+    width: auto;
+    margin: .25rem 0;
+}
+
+.modal.deck-modal > input[hidden],
+.modal.deck-modal > select[hidden] {
+    display: none;
+}
+
+.modal.deck-modal > .ctrls {
+    grid-area: ctrls;
 }
 
 .modal > .ctrls {
