@@ -15,8 +15,8 @@ test.describe('schema', () => {
          version: db.version,
          metadata: await dbCtx.metadata.get()
       }))
-      expect(result.stores).toEqual(['account', 'accountDeck', 'card', 'deck', 'metaData', 'questionAnswer', 'quiz'])
-      expect(result.version).toBe(4)
+      expect(result.stores).toEqual(['account', 'accountDeck', 'card', 'deck', 'metaData', 'questionAnswer', 'quiz', 'subject'])
+      expect(result.version).toBe(5)
       expect(result.metadata).toMatchObject({ id: 1, selectedAccountId: '' })
    })
 
@@ -50,7 +50,51 @@ test.describe('schema', () => {
          const answers = await dbCtx.questionAnswer.allForAccount('keep')
          return { version: db.version, accountNames: accounts.map(a => a.name), answerCount: answers.length, hasStore: db.objectStoreNames.contains('questionAnswer') }
       })
-      expect(result).toEqual({ version: 4, accountNames: ['Kept'], answerCount: 0, hasStore: true })
+      expect(result).toEqual({ version: 5, accountNames: ['Kept'], answerCount: 0, hasStore: true })
+   })
+
+   test('upgrading from v4 creates subject store without rewriting existing decks', async ({ harness }) => {
+      await harness.goto('/tests/blank.html')
+      await harness.evaluate(() => new Promise((resolve, reject) => {
+         const deleteRequest = indexedDB.deleteDatabase('ignyos.flashcards')
+         deleteRequest.onsuccess = () => resolve(undefined)
+         deleteRequest.onerror = () => reject(deleteRequest.error)
+      }))
+      await harness.evaluate(() => new Promise((resolve, reject) => {
+         const request = indexedDB.open('ignyos.flashcards', 4)
+         request.onupgradeneeded = (event) => {
+            event.target.result.createObjectStore('deck', { keyPath: 'id' })
+         }
+         request.onsuccess = (event) => {
+            const database = event.target.result
+            const transaction = database.transaction('deck', 'readwrite')
+            transaction.objectStore('deck').add({ id: 'legacy', title: 'Legacy', deletedDate: null })
+            transaction.oncomplete = () => { database.close(); resolve(undefined) }
+            transaction.onerror = () => reject(transaction.error)
+         }
+         request.onerror = () => reject(request.error)
+      }))
+
+      await harness.goto('/tests/harness.html')
+      const result = await harness.evaluate(async () => {
+         await window.harnessReady
+         const stored = await dbCtx.deck.get('legacy')
+         const subjectIndex = db.transaction('subject').objectStore('subject').index('nameKey')
+         return {
+            version: db.version,
+            hasSubjectStore: db.objectStoreNames.contains('subject'),
+            uniqueNameIndex: subjectIndex.unique,
+            stored,
+            modelSubjectId: new Deck(stored).subjectId
+         }
+      })
+      expect(result).toEqual({
+         version: 5,
+         hasSubjectStore: true,
+         uniqueNameIndex: true,
+         stored: { id: 'legacy', title: 'Legacy', deletedDate: null },
+         modelSubjectId: null
+      })
    })
 
    test('db is not published before the open request succeeds', async ({ harness }) => {
@@ -202,6 +246,96 @@ test.describe('deck and accountDeck', () => {
          return { selectedCardId: stored.selectedCardId, mastered: stored.masteredCardIds }
       })
       expect(result).toEqual({ selectedCardId: 'card9', mastered: ['card1', 'card2'] })
+   })
+
+   test('deck.update persists subjectId', async ({ harness }) => {
+      const subject = await harness.evaluate(async () => {
+         const deck = new Deck({ id: 'grouped', title: 'Grouped', subjectId: 'subject1' })
+         await dbCtx.deck.add(deck)
+         deck.subjectId = 'subject2'
+         await dbCtx.deck.update(deck)
+         return (await dbCtx.deck.get(deck.id)).subjectId
+      })
+      expect(subject).toBe('subject2')
+   })
+})
+
+test.describe('subject', () => {
+   test('add, get, byName, all, and rename round-trip', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const added = await dbCtx.subject.add(new Subject({ name: '  Biology  ' }))
+         const byName = await dbCtx.subject.byName('bIoLoGy')
+         const byId = await dbCtx.subject.get(added.id)
+         const renamed = await dbCtx.subject.rename(added.id, 'Science')
+         const all = await dbCtx.subject.all()
+         return {
+            addedName: added.name,
+            byNameId: byName.id,
+            byIdName: byId.name,
+            renamedName: renamed.name,
+            allNames: all.map(subject => subject.name)
+         }
+      })
+      expect(result).toEqual({
+         addedName: 'Biology',
+         byNameId: expect.any(String),
+         byIdName: 'Biology',
+         renamedName: 'Science',
+         allNames: ['Science']
+      })
+   })
+
+   test('enforces case-insensitive uniqueness when adding and renaming', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const first = await dbCtx.subject.add(new Subject({ name: 'Biology' }))
+         let duplicateAdd = false
+         let duplicateRename = false
+         try {
+            await dbCtx.subject.add(new Subject({ name: 'BIOLOGY' }))
+         } catch {
+            duplicateAdd = true
+         }
+         const second = await dbCtx.subject.add(new Subject({ name: 'Chemistry' }))
+         try {
+            await dbCtx.subject.rename(second.id, 'bIoLoGy')
+         } catch {
+            duplicateRename = true
+         }
+         return {
+            duplicateAdd,
+            duplicateRename,
+            names: (await dbCtx.subject.all()).map(subject => subject.name).sort()
+         }
+      })
+      expect(result).toEqual({
+         duplicateAdd: true,
+         duplicateRename: true,
+         names: ['Biology', 'Chemistry']
+      })
+   })
+
+   test('delete removes a subject and ungroups its decks for every student', async ({ harness }) => {
+      const result = await harness.evaluate(async () => {
+         const first = new Account({ name: 'First' })
+         const second = new Account({ name: 'Second' })
+         await dbCtx.account.add(first)
+         await dbCtx.account.add(second)
+         const subject = await dbCtx.subject.add(new Subject({ name: 'Biology' }))
+         const firstDeck = new Deck({ id: 'first1', title: 'Cells', subjectId: subject.id })
+         const secondDeck = new Deck({ id: 'second', title: 'Genetics', subjectId: subject.id })
+         await dbCtx.deck.add(firstDeck)
+         await dbCtx.deck.add(secondDeck)
+         await dbCtx.accountDeck.add(new AccountDeck({ accountId: first.id, deckId: firstDeck.id }))
+         await dbCtx.accountDeck.add(new AccountDeck({ accountId: second.id, deckId: secondDeck.id }))
+
+         await dbCtx.subject.delete(subject.id)
+         return {
+            subject: await dbCtx.subject.get(subject.id),
+            firstSubjectId: (await dbCtx.deck.get(firstDeck.id)).subjectId,
+            secondSubjectId: (await dbCtx.deck.get(secondDeck.id)).subjectId
+         }
+      })
+      expect(result).toEqual({ subject: undefined, firstSubjectId: null, secondSubjectId: null })
    })
 })
 

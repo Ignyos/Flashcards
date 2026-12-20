@@ -54,6 +54,8 @@ class AccountSettings {
             'performance-tracking': true,
             'learning-data-management': true
          }
+
+      this.subjectStates = Object.hasOwn(data, 'subjectStates') ? data.subjectStates : {}
    }
 }
 
@@ -156,6 +158,15 @@ class Deck {
       this.id = Object.hasOwn(data, 'id') ? data.id : newId(6)
       this.title = Object.hasOwn(data, 'title') ? data.title : ''
       this.deletedDate = Object.hasOwn(data, 'deletedDate') ? data.deletedDate : null
+      this.subjectId = Object.hasOwn(data, 'subjectId') ? data.subjectId : null
+   }
+}
+
+class Subject {
+   constructor(data = {}) {
+      this.id = Object.hasOwn(data, 'id') ? data.id : newId(6)
+      this.name = Object.hasOwn(data, 'name') ? data.name.trim() : ''
+      this.created = Object.hasOwn(data, 'created') ? data.created : new Date().toISOString()
    }
 }
 
@@ -179,10 +190,11 @@ class DeckListItem {
       }
       
       this.title = deck.title
+      this.subjectId = deck.subjectId ?? null
    }
 
    toDeck() {
-      return new Deck({id:this.deckId, title:this.title})
+      return new Deck({id:this.deckId, title:this.title, subjectId: this.subjectId})
    }
 }
 

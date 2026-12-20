@@ -15,3 +15,9 @@ What outcome should this task achieve?
 ## Notes
 
 Optional context, decisions, or implementation notes.
+
+## Progress / Handoff
+
+Update this section at meaningful milestones and before ending a session after
+making progress. Briefly capture completed work, key decisions, validation/results,
+blockers, and the next step; replace stale notes rather than adding a transcript.

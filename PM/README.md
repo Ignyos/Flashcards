@@ -15,7 +15,7 @@ These are planned directions, not a priority order or schedule. The linked backl
 tasks contain the details and acceptance criteria.
 
 - [Group decks under optional subjects](./2_Release_Candidate/feature.deck-subject-groups.md) (scoping; design in [docs/SUBJECT_GROUPS_DESIGN.md](../docs/SUBJECT_GROUPS_DESIGN.md))
-  - [Implement subject groups: model and Flashcards page](./0_Backlog/feature.subject-groups-core.md)
+  - [Implement subject groups: model and Flashcards page](./2_Release_Candidate/feature.subject-groups-core.md)
   - [Carry subjects through import and export](./0_Backlog/feature.subject-groups-import.md)
 - [Move Import/Export to a dedicated page](./2_Release_Candidate/feature.dedicated-import-export-page.md)
 - [Persist imported data to IndexedDB](./2_Release_Candidate/feature.import-persistence.md)

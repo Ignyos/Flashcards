@@ -119,7 +119,7 @@ test.describe('export: full backup', () => {
       expect(Object.keys(data)).toEqual(
          ['kind', 'schemaVersion', 'exportDate', 'accounts', 'accountDecks', 'decks', 'cards', 'quizzes', 'questionAnswers', 'metadata'])
       expect(data.kind).toBe('full-backup')
-      expect(data.schemaVersion).toBe(4)
+      expect(data.schemaVersion).toBe(5)
       expect(new Date(data.exportDate).toString()).not.toBe('Invalid Date')
 
       expect(data.accounts.map(a => a.name).sort()).toEqual(['Exporter', 'Other'])
@@ -165,7 +165,7 @@ test.describe('export: decks only', () => {
       expect(filename).toMatch(/^flashcards-decks-\d{4}-\d{2}-\d{2}\.json$/)
       expect(Object.keys(data)).toEqual(['kind', 'schemaVersion', 'exportDate', 'subjects', 'decks'])
       expect(data.kind).toBe('decks')
-      expect(data.schemaVersion).toBe(4)
+      expect(data.schemaVersion).toBe(5)
       expect(data.subjects).toEqual([])
       expect(data.decks).toEqual([{
          deckId: ids.deckB,

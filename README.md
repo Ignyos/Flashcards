@@ -13,7 +13,7 @@ A modern, intelligent flashcard application that uses spaced repetition and adap
 ### 📚 Flexible Study Options
 - **Regular Quizzes**: AI-powered quiz generation focusing on cards that need the most practice
 - **Custom Quiz Builder**: Create targeted study sessions with specific decks and cards
-- **Deck Management**: Organize your flashcards into themed collections
+- **Deck Management**: Organize flashcards into decks and optional subject groups shared across students
 - **Multi-Student Support**: Separate profiles for different learners
 
 ### 📊 Comprehensive Analytics

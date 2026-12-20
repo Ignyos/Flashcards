@@ -5,12 +5,13 @@ const stores = {
    CARD: "card",
    QUESTION_ANSWER: "questionAnswer",
    QUIZ: "quiz",
-   DECK: "deck"
+   DECK: "deck",
+   SUBJECT: "subject"
 }
 
 // Bump together with a new onupgradeneeded rung. Export files record this as
 // schemaVersion so import can migrate or reject files from other app versions.
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 let db;
 const request = indexedDB.open("ignyos.flashcards", DB_VERSION);
@@ -72,6 +73,11 @@ request.onupgradeneeded = function(event) {
    if (!db.objectStoreNames.contains(stores.DECK)) {
       const deckStore = db.createObjectStore(stores.DECK, { keyPath: "id" });
    }
+
+   if (!db.objectStoreNames.contains(stores.SUBJECT)) {
+      const subjectStore = db.createObjectStore(stores.SUBJECT, { keyPath: "id" });
+      subjectStore.createIndex("nameKey", "nameKey", { unique: true });
+   }
 };
 
 request.onsuccess = function(event) {
@@ -85,6 +91,19 @@ request.onerror = function(event) {
 function getObjectStore(storeName, mode) {
    const transaction = db.transaction(storeName, mode);
    return transaction.objectStore(storeName);
+}
+
+function normalizeSubjectName(name) {
+   if (typeof name !== "string" || !name.trim()) {
+      throw new TypeError("Subject name cannot be blank.");
+   }
+   return name.trim();
+}
+
+function subjectRecord(subject) {
+   const model = subject instanceof Subject ? subject : new Subject(subject);
+   const name = normalizeSubjectName(model.name);
+   return { ...model, name, nameKey: name.toLowerCase() };
 }
 
 function ensureDbReady() {
@@ -1496,6 +1515,89 @@ const dbCtx = {
        */
       async allForAccount(accountId) {
          return await this.byAccountId(accountId);
+      }
+   },
+   subject: {
+      async all() {
+         const store = getObjectStore(stores.SUBJECT, "readonly");
+         const request = store.getAll();
+         return new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result.map(subject => new Subject(subject)));
+            request.onerror = () => reject(request.error);
+         });
+      },
+      async get(id) {
+         const store = getObjectStore(stores.SUBJECT, "readonly");
+         const request = store.get(id);
+         return new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result ? new Subject(request.result) : undefined);
+            request.onerror = () => reject(request.error);
+         });
+      },
+      async byName(name) {
+         const nameKey = normalizeSubjectName(name).toLowerCase();
+         const store = getObjectStore(stores.SUBJECT, "readonly");
+         const request = store.index("nameKey").get(nameKey);
+         return new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result ? new Subject(request.result) : undefined);
+            request.onerror = () => reject(request.error);
+         });
+      },
+      async add(subject) {
+         const record = subjectRecord(subject);
+         const transaction = db.transaction(stores.SUBJECT, "readwrite");
+         transaction.objectStore(stores.SUBJECT).add(record);
+         return new Promise((resolve, reject) => {
+            transaction.oncomplete = () => resolve(new Subject(record));
+            transaction.onabort = () => reject(transaction.error || new Error("Subject was not added."));
+         });
+      },
+      async rename(id, name) {
+         const normalizedName = normalizeSubjectName(name);
+         const transaction = db.transaction(stores.SUBJECT, "readwrite");
+         const store = transaction.objectStore(stores.SUBJECT);
+         let updatedSubject;
+         let operationError;
+         const request = store.get(id);
+         request.onsuccess = () => {
+            if (!request.result) {
+               operationError = new Error("Subject was not found.");
+               transaction.abort();
+               return;
+            }
+            updatedSubject = {
+               ...request.result,
+               name: normalizedName,
+               nameKey: normalizedName.toLowerCase()
+            };
+            store.put(updatedSubject);
+         };
+         return new Promise((resolve, reject) => {
+            transaction.oncomplete = () => resolve(new Subject(updatedSubject));
+            transaction.onabort = () => {
+               const error = operationError || transaction.error;
+               reject(error?.name === "ConstraintError"
+                  ? new Error("A subject with that name already exists.")
+                  : error || new Error("Subject was not renamed."));
+            };
+         });
+      },
+      async delete(id) {
+         const transaction = db.transaction([stores.SUBJECT, stores.DECK], "readwrite");
+         transaction.objectStore(stores.SUBJECT).delete(id);
+         const deckCursor = transaction.objectStore(stores.DECK).openCursor();
+         deckCursor.onsuccess = () => {
+            const cursor = deckCursor.result;
+            if (!cursor) return;
+            if (cursor.value.subjectId === id) {
+               cursor.update({ ...cursor.value, subjectId: null });
+            }
+            cursor.continue();
+         };
+         return new Promise((resolve, reject) => {
+            transaction.oncomplete = () => resolve();
+            transaction.onabort = () => reject(transaction.error || new Error("Subject was not deleted."));
+         });
       }
    },
    deck: {

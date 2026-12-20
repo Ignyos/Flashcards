@@ -6,6 +6,14 @@ test.beforeEach(async ({ harness }) => {
 })
 
 test.describe('AccountSettings', () => {
+   test('defaults subjectStates to an object and preserves supplied state', async ({ harness }) => {
+      const result = await harness.evaluate(() => ({
+         defaults: new AccountSettings().subjectStates,
+         supplied: new AccountSettings({ subjectStates: { s1: { expanded: false } } }).subjectStates
+      }))
+      expect(result).toEqual({ defaults: {}, supplied: { s1: { expanded: false } } })
+   })
+
    test('clamps an explicit masteryWindowDays to reviewCycleDays', async ({ harness }) => {
       const result = await harness.evaluate(() => {
          const over = new AccountSettings({ reviewCycleDays: 10, masteryWindowDays: 30 })
@@ -73,19 +81,19 @@ test.describe('DeckListItem', () => {
    test('merges AccountDeck and Deck fields and round-trips via toDeck()', async ({ harness }) => {
       const result = await harness.evaluate(() => {
          const acctDeck = new AccountDeck({ accountId: 'acct1', deckId: 'deck1', isSelected: true, masteredCardIds: ['c1'] })
-         const deck = new Deck({ id: 'deck1', title: 'Biology' })
+         const deck = new Deck({ id: 'deck1', title: 'Biology', subjectId: 's1' })
          const item = new DeckListItem(acctDeck, deck)
          const back = item.toDeck()
          return {
             deckId: item.deckId, accountId: item.accountId, isSelected: item.isSelected,
-            masteredCardIds: item.masteredCardIds, title: item.title,
-            backIsDeck: back instanceof Deck, backId: back.id, backTitle: back.title
+            masteredCardIds: item.masteredCardIds, title: item.title, subjectId: item.subjectId,
+            backIsDeck: back instanceof Deck, backId: back.id, backTitle: back.title, backSubjectId: back.subjectId
          }
       })
       expect(result).toEqual({
          deckId: 'deck1', accountId: 'acct1', isSelected: true,
-         masteredCardIds: ['c1'], title: 'Biology',
-         backIsDeck: true, backId: 'deck1', backTitle: 'Biology'
+         masteredCardIds: ['c1'], title: 'Biology', subjectId: 's1',
+         backIsDeck: true, backId: 'deck1', backTitle: 'Biology', backSubjectId: 's1'
       })
    })
 
@@ -93,10 +101,30 @@ test.describe('DeckListItem', () => {
       const result = await harness.evaluate(() => {
          const legacy = { accountId: 'a', deckId: 'd', isSelected: false, selectedCardId: null }
          const item = new DeckListItem(legacy, new Deck({ id: 'd', title: 'T' }))
-         return { mastered: item.masteredCardIds, pageStates: item.pageStates }
+         return { mastered: item.masteredCardIds, pageStates: item.pageStates, subjectId: item.subjectId, deckSubjectId: item.toDeck().subjectId }
       })
       expect(result.mastered).toEqual([])
       expect(result.pageStates).toEqual({ customQuiz: { expanded: false }, stats: { expanded: false } })
+      expect(result.subjectId).toBeNull()
+      expect(result.deckSubjectId).toBeNull()
+   })
+})
+
+test.describe('Subject', () => {
+   test('generates id and created defaults and trims the name', async ({ harness }) => {
+      const result = await harness.evaluate(() => new Subject({ name: '  Biology  ' }))
+      expect(result.id).toMatch(/^[A-Za-z0-9]{6}$/)
+      expect(result.created).toEqual(expect.any(String))
+      expect(Number.isNaN(Date.parse(result.created))).toBe(false)
+      expect(result.name).toBe('Biology')
+   })
+
+   test('legacy decks default subjectId to null', async ({ harness }) => {
+      const subjectIds = await harness.evaluate(() => [
+         new Deck().subjectId,
+         new Deck({ id: 'legacy', title: 'Legacy' }).subjectId
+      ])
+      expect(subjectIds).toEqual([null, null])
    })
 })
 
