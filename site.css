@@ -398,6 +398,49 @@ li:hover .disabled {
     grid-area: cancel;
 }
 
+.modal.choice {
+    display: flex;
+    flex-direction: column;
+    height: fit-content;
+    max-width: 32em;
+    padding: 1.25em 1.5em 0;
+}
+
+.modal.choice .title {
+    grid-area: auto;
+    color: #fff;
+    margin: 0 0 .75em;
+    text-align: center;
+}
+
+.modal.choice .msg {
+    grid-area: auto;
+    font-size: 1.1em;
+    line-height: 1.4;
+    margin-bottom: 1.25rem;
+    white-space: pre-line;
+}
+
+.modal.choice > .ctrls {
+    grid-area: auto;
+    display: flex;
+    justify-content: center;
+    gap: 1em;
+    margin: 0;
+}
+
+.modal.choice .modal-btn {
+    grid-area: auto;
+    width: auto;
+    min-width: 6em;
+    padding: 4px 1em;
+}
+
+.modal-btn.danger {
+    background: linear-gradient(180deg, rgba(255, 120, 120, .95) 10px, rgba(220, 60, 60, .9));
+    color: #fff;
+}
+
 /*#endregion*/
 
 /*#region Message Center*/

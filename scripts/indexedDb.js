@@ -8,8 +8,12 @@ const stores = {
    DECK: "deck"
 }
 
+// Bump together with a new onupgradeneeded rung. Export files record this as
+// schemaVersion so import can migrate or reject files from other app versions.
+const DB_VERSION = 4;
+
 let db;
-const request = indexedDB.open("ignyos.flashcards", 4);
+const request = indexedDB.open("ignyos.flashcards", DB_VERSION);
 
 request.onupgradeneeded = function(event) {
    // Use a local reference here. `db` is only published in onsuccess, after the
@@ -1600,5 +1604,342 @@ const dbCtx = {
             resolve(false);
          }
       }
+   },
+
+   //#region Export
+
+   /**
+    * Builds the two export file shapes. Pure data: no DOM, no downloads, so the
+    * page and the tests share one implementation. See docs/IMPORT_EXPORT_FORMAT.md.
+    */
+   exporter: {
+      KIND_FULL_BACKUP: "full-backup",
+      KIND_DECKS: "decks",
+
+      /** Every row of one store, as stored. */
+      async dumpStore(storeName) {
+         const store = getObjectStore(storeName, "readonly");
+         const req = store.getAll();
+         return new Promise((resolve, reject) => {
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+         });
+      },
+
+      /**
+       * Everything for every student, unmodified, for restoring on another device.
+       */
+      async fullBackup() {
+         const [accounts, accountDecks, decks, cards, quizzes, questionAnswers, metadata] = await Promise.all([
+            this.dumpStore(stores.ACCOUNT),
+            this.dumpStore(stores.ACCOUNT_DECK),
+            this.dumpStore(stores.DECK),
+            this.dumpStore(stores.CARD),
+            this.dumpStore(stores.QUIZ),
+            this.dumpStore(stores.QUESTION_ANSWER),
+            dbCtx.metadata.get()
+         ]);
+         return {
+            kind: this.KIND_FULL_BACKUP,
+            schemaVersion: DB_VERSION,
+            exportDate: new Date().toISOString(),
+            accounts,
+            accountDecks,
+            decks,
+            cards,
+            quizzes,
+            questionAnswers,
+            metadata: { selectedAccountId: metadata?.selectedAccountId ?? "" }
+         };
+      },
+
+      /**
+       * The chosen decks with their live cards only. No student data.
+       * `subjects` and `subjectId` are reserved for deck grouping and are
+       * written empty until that feature lands.
+       * @param {string[]} deckIds
+       */
+      async decks(deckIds) {
+         const decks = [];
+         for (const deckId of deckIds) {
+            const deck = await dbCtx.deck.get(deckId);
+            if (!deck) continue;
+            const cards = await dbCtx.card.byDeckId(deckId);
+            decks.push({
+               deckId: deck.id,
+               title: deck.title,
+               subjectId: null,
+               cards: cards.map(card => ({
+                  id: card.id,
+                  shortPhrase: card.shortPhrase,
+                  phrase: card.phrase,
+                  answer: card.answer
+               }))
+            });
+         }
+         return {
+            kind: this.KIND_DECKS,
+            schemaVersion: DB_VERSION,
+            exportDate: new Date().toISOString(),
+            subjects: [],
+            decks
+         };
+      },
+
+      /** Row counts per store, for the "Everything" preview. */
+      async counts() {
+         const names = [stores.ACCOUNT, stores.DECK, stores.CARD, stores.QUIZ, stores.QUESTION_ANSWER];
+         const results = await Promise.all(names.map(n => this.dumpStore(n)));
+         return {
+            accounts: results[0].length,
+            decks: results[1].length,
+            cards: results[2].filter(c => !c.deletedDate).length,
+            quizzes: results[3].length,
+            questionAnswers: results[4].length
+         };
+      }
+   },
+
+   //#endregion
+
+   //#region Import
+
+   /**
+    * Reads the two export file shapes back in. Pure data and dbCtx only: the page
+    * supplies confirmations through callbacks so this can be exercised in tests.
+    * Pipeline: detectKind → checkVersion → migrate → validate → restore/importDecks.
+    * See docs/IMPORT_EXPORT_FORMAT.md.
+    */
+   importer: {
+      KIND_FULL_BACKUP: "full-backup",
+      KIND_DECKS: "decks",
+      /** Oldest schemaVersion the migration ladder can lift to DB_VERSION. */
+      OLDEST_SUPPORTED_VERSION: 4,
+
+      /**
+       * @returns {"full-backup"|"decks"|null} Explicit `kind` wins; otherwise infer
+       * from shape. null means unrecognized.
+       */
+      detectKind(data) {
+         if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+         if (data.kind === this.KIND_FULL_BACKUP || data.kind === this.KIND_DECKS) return data.kind;
+         if (typeof data.kind === "string") return null;
+         if (Array.isArray(data.accounts)) return this.KIND_FULL_BACKUP;
+         if (Array.isArray(data.decks) && data.decks.length > 0 && data.decks.every(d => d && Array.isArray(d.cards))) return this.KIND_DECKS;
+         return null;
+      },
+
+      /**
+       * @returns {{ ok: boolean, version: number, error?: string }}
+       * Missing version is treated as the oldest supported.
+       */
+      checkVersion(data) {
+         const raw = data?.schemaVersion;
+         const version = raw === undefined || raw === null ? this.OLDEST_SUPPORTED_VERSION : raw;
+         if (!Number.isInteger(version)) {
+            return { ok: false, version, error: `schemaVersion must be an integer, got ${JSON.stringify(raw)}.` };
+         }
+         if (version > DB_VERSION) {
+            return { ok: false, version, error: "This file was exported from a newer version of the app. Update the app and try again." };
+         }
+         if (version < this.OLDEST_SUPPORTED_VERSION) {
+            return { ok: false, version, error: `This file uses schema version ${version}, which is too old to import.` };
+         }
+         return { ok: true, version };
+      },
+
+      /**
+       * Lifts a file from its schemaVersion to DB_VERSION one rung at a time.
+       * Add a `case N:` when DB_VERSION becomes N+1 and the file shape changed.
+       * Returns a new object; the input is not mutated.
+       */
+      migrate(data, fromVersion) {
+         let current = structuredClone(data);
+         for (let v = fromVersion; v < DB_VERSION; v++) {
+            switch (v) {
+               // case 4: current = migrate4to5(current); break;
+               default: break;
+            }
+         }
+         current.schemaVersion = DB_VERSION;
+         return current;
+      },
+
+      /**
+       * Validates the whole file before anything is written.
+       * @returns {{ ok: boolean, kind: string|null, errors: string[] }}
+       * `errors[0]` is the message to show the user.
+       */
+      validate(data) {
+         const errors = [];
+         const kind = this.detectKind(data);
+         if (!kind) {
+            return { ok: false, kind, errors: ["File does not contain recognizable flashcard data."] };
+         }
+         const str = (v) => typeof v === "string" && v.length > 0;
+         const requireArray = (key) => {
+            if (!Array.isArray(data[key])) errors.push(`"${key}" must be an array.`);
+         };
+
+         if (kind === this.KIND_DECKS) {
+            requireArray("decks");
+            if (Array.isArray(data.decks)) {
+               const seenDecks = new Set();
+               const seenCards = new Set();
+               data.decks.forEach((deck, i) => {
+                  const at = `decks[${i}]`;
+                  if (!deck || typeof deck !== "object") { errors.push(`${at} is not an object.`); return; }
+                  if (!str(deck.deckId)) errors.push(`${at}.deckId is missing.`);
+                  else if (seenDecks.has(deck.deckId)) errors.push(`${at}.deckId "${deck.deckId}" is duplicated.`);
+                  else seenDecks.add(deck.deckId);
+                  if (!str(deck.title)) errors.push(`${at}.title is missing.`);
+                  if (!Array.isArray(deck.cards)) { errors.push(`${at}.cards must be an array.`); return; }
+                  deck.cards.forEach((card, j) => {
+                     const cat = `${at}.cards[${j}]`;
+                     if (!card || typeof card !== "object") { errors.push(`${cat} is not an object.`); return; }
+                     if (!str(card.id)) errors.push(`${cat}.id is missing.`);
+                     else if (seenCards.has(card.id)) errors.push(`${cat}.id "${card.id}" is duplicated.`);
+                     else seenCards.add(card.id);
+                     for (const f of ["shortPhrase", "phrase", "answer"]) {
+                        if (typeof card[f] !== "string") errors.push(`${cat}.${f} must be a string.`);
+                     }
+                  });
+               });
+            }
+         } else {
+            const required = {
+               accounts: ["id", "name"],
+               accountDecks: ["accountId", "deckId"],
+               decks: ["id", "title"],
+               cards: ["id", "deckId"],
+               quizzes: ["id", "accountId"],
+               questionAnswers: ["id", "accountId", "cardId"]
+            };
+            for (const [key, fields] of Object.entries(required)) {
+               requireArray(key);
+               if (!Array.isArray(data[key])) continue;
+               data[key].forEach((row, i) => {
+                  const at = `${key}[${i}]`;
+                  if (!row || typeof row !== "object") { errors.push(`${at} is not an object.`); return; }
+                  for (const f of fields) if (!str(row[f])) errors.push(`${at}.${f} is missing.`);
+               });
+            }
+            if (data.metadata !== undefined && (data.metadata === null || typeof data.metadata !== "object")) {
+               errors.push(`"metadata" must be an object.`);
+            }
+         }
+         return { ok: errors.length === 0, kind, errors };
+      },
+
+      /**
+       * Replaces every store with the file's rows in one transaction, so a failure
+       * part-way aborts the whole restore and leaves the database untouched.
+       * Rows are written as-is (no pruning), which is why this does not go through
+       * quiz.add / questionAnswer.add.
+       * @returns {Promise<{ accounts: number, decks: number, cards: number, quizzes: number, questionAnswers: number, selectedAccountId: string }>}
+       */
+      async restoreFullBackup(data) {
+         const names = [stores.ACCOUNT, stores.ACCOUNT_DECK, stores.DECK, stores.CARD, stores.QUIZ, stores.QUESTION_ANSWER, stores.METADATA];
+         const tx = db.transaction(names, "readwrite");
+         // tx.error is null when a request (not the transaction itself) fails, so
+         // remember the first request error to report something useful on abort.
+         let firstError = null;
+         const track = (req) => { req.onerror = () => { firstError ??= req.error; }; return req; };
+         const put = (storeName, rows) => rows.forEach(row => track(tx.objectStore(storeName).put(row)));
+
+         names.forEach(n => tx.objectStore(n).clear());
+         put(stores.ACCOUNT, data.accounts.map(a => new Account(a)));
+         put(stores.ACCOUNT_DECK, data.accountDecks.map(ad => new AccountDeck(ad)));
+         put(stores.DECK, data.decks.map(d => new Deck(d)));
+         put(stores.CARD, data.cards.map(c => new Card(c)));
+         put(stores.QUIZ, data.quizzes.map(q => new Quiz(q)));
+         put(stores.QUESTION_ANSWER, data.questionAnswers.map(a => new QuestionAnswer(a)));
+
+         const wanted = data.metadata?.selectedAccountId ?? "";
+         const selectedAccountId = data.accounts.some(a => a.id === wanted) ? wanted : "";
+         track(tx.objectStore(stores.METADATA).put(new MetaData({ id: 1, selectedAccountId })));
+
+         await new Promise((resolve, reject) => {
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error ?? firstError);
+            tx.onabort = () => reject(tx.error ?? firstError ?? new Error("Restore aborted"));
+         });
+
+         return {
+            accounts: data.accounts.length,
+            decks: data.decks.length,
+            cards: data.cards.length,
+            quizzes: data.quizzes.length,
+            questionAnswers: data.questionAnswers.length,
+            selectedAccountId
+         };
+      },
+
+      /**
+       * Adds a decks file to one student. For a deckId that student already has,
+       * `decide({ deckId, title, existingTitle })` is awaited and must return
+       * "overwrite" or "skip". Each deck is written in its own transaction.
+       * `subjects` / `subjectId` are ignored until deck grouping lands.
+       * @param {object} data Validated decks file
+       * @param {string} accountId Target student
+       * @param {(conflict: {deckId: string, title: string, existingTitle: string}) => Promise<"overwrite"|"skip">} decide
+       * @returns {Promise<{ added: number, overwritten: number, skipped: number, cards: number }>}
+       */
+      async importDecks(data, accountId, decide) {
+         if (!str(accountId)) throw new Error("A student must be selected to import decks.");
+         const existingLinks = await dbCtx.accountDeck.all(accountId);
+         const linked = new Set(existingLinks.map(l => l.deckId));
+         const summary = { added: 0, overwritten: 0, skipped: 0, cards: 0 };
+
+         for (const deck of data.decks) {
+            let mode = "add";
+            if (linked.has(deck.deckId)) {
+               const existing = await dbCtx.deck.get(deck.deckId);
+               const choice = await decide({ deckId: deck.deckId, title: deck.title, existingTitle: existing?.title ?? "" });
+               if (choice !== "overwrite") { summary.skipped++; continue; }
+               mode = "overwrite";
+            }
+
+            const tx = db.transaction([stores.DECK, stores.CARD, stores.ACCOUNT_DECK], "readwrite");
+            const deckStore = tx.objectStore(stores.DECK);
+            const cardStore = tx.objectStore(stores.CARD);
+            const linkStore = tx.objectStore(stores.ACCOUNT_DECK);
+            let firstError = null;
+            const track = (req) => { req.onerror = () => { firstError ??= req.error; }; return req; };
+
+            if (mode === "overwrite") {
+               // Replace the card set: anything not in the file goes away.
+               const current = await new Promise((resolve, reject) => {
+                  const req = cardStore.index("deckId").getAllKeys(deck.deckId);
+                  req.onsuccess = () => resolve(req.result);
+                  req.onerror = () => reject(req.error);
+               });
+               const keep = new Set(deck.cards.map(c => c.id));
+               current.filter(id => !keep.has(id)).forEach(id => track(cardStore.delete(id)));
+            }
+
+            track(deckStore.put(new Deck({ id: deck.deckId, title: deck.title })));
+            deck.cards.forEach(c => track(cardStore.put(new Card({
+               id: c.id, deckId: deck.deckId, shortPhrase: c.shortPhrase, phrase: c.phrase, answer: c.answer
+            }))));
+            if (mode === "add") {
+               track(linkStore.put(new AccountDeck({ accountId, deckId: deck.deckId })));
+            }
+
+            await new Promise((resolve, reject) => {
+               tx.oncomplete = () => resolve();
+               tx.onerror = () => reject(tx.error ?? firstError);
+               tx.onabort = () => reject(tx.error ?? firstError ?? new Error("Deck import aborted"));
+            });
+
+            summary[mode === "add" ? "added" : "overwritten"]++;
+            summary.cards += deck.cards.length;
+         }
+         return summary;
+
+         function str(v) { return typeof v === "string" && v.length > 0; }
+      }
    }
+
+   //#endregion
 }

@@ -205,6 +205,57 @@ class App {
 
    //#endregion
 
+   //#region Choice Modal
+
+   /**
+    * Promise-based modal with a title, message, and labeled buttons.
+    * Resolves with the chosen button's `value`, or null if dismissed by clicking
+    * the backdrop. Buttons may set `danger: true` for destructive styling.
+    * @param {{ title?: string, message: string, buttons: {label: string, value: any, danger?: boolean}[] }} opts
+    */
+   choose({ title = '', message, buttons }) {
+      this.hideModal()
+      return new Promise((resolve) => {
+         const finish = (value) => { this.hideModal(); resolve(value) }
+
+         let ele = document.createElement('div')
+         ele.classList.add('modal', 'choice')
+         ele.addEventListener('click', (event) => { event.stopPropagation() })
+
+         if (title) {
+            let h = document.createElement('h2')
+            h.classList.add('title')
+            h.innerText = title
+            ele.appendChild(h)
+         }
+         let msg = document.createElement('div')
+         msg.classList.add('msg')
+         msg.innerText = message
+         ele.appendChild(msg)
+
+         const ctrls = document.createElement('div')
+         ctrls.classList.add('ctrls')
+         for (const b of buttons) {
+            let btn = document.createElement('div')
+            btn.classList.add('modal-btn')
+            if (b.danger) btn.classList.add('danger')
+            btn.dataset.value = String(b.value)
+            btn.innerText = b.label
+            btn.addEventListener('click', () => finish(b.value))
+            ctrls.appendChild(btn)
+         }
+         ele.appendChild(ctrls)
+
+         let bg = document.createElement('div')
+         bg.id = 'modal-bg'
+         bg.addEventListener('click', () => finish(null))
+         bg.appendChild(ele)
+         document.body.appendChild(bg)
+      })
+   }
+
+   //#endregion
+
    //#region Form Modal
 
    formModal(bgClass, form) {
