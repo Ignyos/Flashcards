@@ -14,7 +14,7 @@ Markdown file stored in the folder that matches its current status:
 These are planned directions, not a priority order or schedule. The linked backlog
 tasks contain the details and acceptance criteria.
 
-- [Group decks under optional subjects](./0_Backlog/feature.deck-subject-groups.md)
+- [Group decks under optional subjects](./1_InProgress/feature.deck-subject-groups.md)
 - [Move Import/Export to a dedicated page](./2_Release_Candidate/feature.dedicated-import-export-page.md)
 - [Persist imported data to IndexedDB](./2_Release_Candidate/feature.import-persistence.md)
 - [Add a bring-your-own AI deck-generation workflow](./0_Backlog/feature.bring-your-own-ai-deck-generation.md)
