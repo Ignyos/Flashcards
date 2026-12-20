@@ -86,3 +86,12 @@ Suggested slices, each leaving the suite green:
 
 Import/export support is a separate task (`feature.subject-groups-import`) that
 depends on this one. Custom Quiz and Stats grouping is a later follow-up.
+
+## Progress / Handoff
+
+- **Current state:** Promoted to In Progress on `feature/subject-groups-core`;
+  feature implementation has not started.
+- **Completed:** Scope and design are documented in `docs/SUBJECT_GROUPS_DESIGN.md`.
+- **Validation:** No implementation tests run yet.
+- **Next step:** Start slice 1: implement the model, migration, subject database
+  APIs, and focused model/IndexedDB tests; then run `npm test`.

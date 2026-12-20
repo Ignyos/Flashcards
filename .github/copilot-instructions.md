@@ -26,6 +26,23 @@ unless the user requests it.
 After any code or documentation changes, always include a suggested commit message in the final
 response. Do not create a commit unless the user explicitly requests it.
 
+## Session continuity
+
+- For substantial work tracked in `PM/`, use the active task file as the canonical
+  handoff between sessions. Read it and its linked design documents when starting
+  or resuming work.
+- At meaningful milestones and before ending a session after making progress,
+  update a concise `## Progress / Handoff` section in the task file. Record
+  completed slices, decisions that affect future work, relevant files or areas,
+  validation performed and results, blockers, and one concrete next step.
+- Replace stale status instead of appending a session transcript. Link to detailed
+  design documents rather than duplicating them, and do not create separate
+  session notes unless requested. Skip updates when nothing meaningful changed.
+- When updating the handoff, suggest starting a new session only if a substantial
+  slice is complete or the current context is large enough that resuming from the
+  handoff is likely more efficient. Do not suggest a new session automatically
+  with every handoff update.
+
 # Tests
 
 The Playwright suite in `tests/` (see `docs/TESTING.md`) is part of every code
