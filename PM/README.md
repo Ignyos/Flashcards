@@ -14,7 +14,9 @@ Markdown file stored in the folder that matches its current status:
 These are planned directions, not a priority order or schedule. The linked backlog
 tasks contain the details and acceptance criteria.
 
-- [Group decks under optional subjects](./1_InProgress/feature.deck-subject-groups.md)
+- [Group decks under optional subjects](./2_Release_Candidate/feature.deck-subject-groups.md) (scoping; design in [docs/SUBJECT_GROUPS_DESIGN.md](../docs/SUBJECT_GROUPS_DESIGN.md))
+  - [Implement subject groups: model and Flashcards page](./0_Backlog/feature.subject-groups-core.md)
+  - [Carry subjects through import and export](./0_Backlog/feature.subject-groups-import.md)
 - [Move Import/Export to a dedicated page](./2_Release_Candidate/feature.dedicated-import-export-page.md)
 - [Persist imported data to IndexedDB](./2_Release_Candidate/feature.import-persistence.md)
 - [Add a bring-your-own AI deck-generation workflow](./0_Backlog/feature.bring-your-own-ai-deck-generation.md)
@@ -22,8 +24,8 @@ tasks contain the details and acceptance criteria.
 
 The AI workflow should align with the Import/Export format and the subject-grouping
 design so generated decks and sets can be imported consistently. Import persistence
-is a prerequisite for the AI workflow; the format is documented in
-[docs/IMPORT_EXPORT_FORMAT.md](../docs/IMPORT_EXPORT_FORMAT.md).
+and subject-groups-import are prerequisites for the AI workflow; the format is
+documented in [docs/IMPORT_EXPORT_FORMAT.md](../docs/IMPORT_EXPORT_FORMAT.md).
 
 ## Tracking a task
 
